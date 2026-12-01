@@ -2078,6 +2078,8 @@ check("a dev claim waiting 90 minutes or more asks for a partial report; a recen
       "dev L1 dispatched" in r.stdout and "partial report" in r.stdout.split("dev L1 dispatched")[1].split("\n")[0]
       and "partial report" not in r.stdout.split("dev L2 dispatched")[1].split("\n")[0]
       and [claim["partial_report"] for claim in state["claims"]] == [True, False], (r.stdout, state["claims"]))
+check("the partial-report line says what to do when ListAgents no longer lists the agent (its session fell)",
+      "ListAgents" in r.stdout.split("dev L1 dispatched")[1].split("\n")[0], r.stdout)
 
 # the first cycle closes only once qa ran the interface, when the project has a Verificação de interface line
 iface = tempfile.mkdtemp(prefix="ledger_iface_", dir=repo)
@@ -2726,6 +2728,12 @@ with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as 
     handle.write("## O que o projeto deixa na máquina\n\n- Comando: `echo 1.5G out`\n")
 got = json.loads(footprint("--json").stdout or "{}")
 check("a project command whose lines end in no size is reported", got.get("errors") and not got.get("items"), got)
+with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as handle:
+    handle.write("## Ambiente\n\n- Ambiente dos comandos: `export FP_SIZE=3kB`\n\n## O que o projeto deixa na máquina\n\n"
+                 "- Comando: `printf 'stack_c 2kB\\n' | grep stack; echo \"stack_d $FP_SIZE\"`\n")
+got = json.loads(footprint("--json").stdout or "{}")
+check("the project command runs in the gate's shell (Git Bash on Windows), after the Ambiente dos comandos prefix",
+      sorted((i["path"], i["bytes"]) for i in got.get("items", [])) == [("stack_c", 2000), ("stack_d", 3000)], got)
 os.remove(os.path.join(disk_root, "CLAUDE.local.md"))
 r = footprint()
 check("with nothing declared, footprint says where to declare it", r.returncode == 0

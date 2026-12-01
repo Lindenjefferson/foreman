@@ -18,7 +18,7 @@ O Claude Code lê este arquivo junto com o `CLAUDE.md`, e ele fica fora do git: 
 O que o projeto cria fora do código nesta máquina (emuladores, clones de build, cópias, pastas de saída, pilhas de contêiner). O `ledger.py footprint` mede só isso, sem varrer o disco, e o aviso de disco do `status` manda rodá-lo quando o disco cai.
 
 - _(um caminho ou glob por linha, entre crases, seguido do que é, como `~/.android/avd/app-*.avd` emuladores do app)_
-- Comando: _(opcional, entre crases: o que não é caminho, como uma pilha de contêineres; imprime uma linha por item, com o nome e o tamanho no fim, como `1.5GB`)_
+- Comando: _(opcional, entre crases, escrito para o shell das linhas de "Comandos" do `CLAUDE.md` (no Windows, o Git Bash), depois do "Ambiente dos comandos": o que não é caminho, como uma pilha de contêineres; imprime uma linha por item, com o nome e o tamanho no fim, como `1.5GB`)_
 
 ## Uso da conta
 
