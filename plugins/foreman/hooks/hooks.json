@@ -1,5 +1,5 @@
 {
-  "description": "Gives the manager the delivery ledger back after a compaction or a resumed session and keeps the secret-scan hook pointed at the running plugin; denies skipping the secret-scan pre-commit hook, reaching the main branch in autonomous mode (and asks before a merge into it otherwise), a hub session approving, integrating or running kickoff, and the project's dev server outside background mode; andamento.js draws the delivery's progress.",
+  "description": "Gives the manager the delivery ledger back after a compaction or a resumed session and keeps the secret-scan hook pointed at the running plugin; denies skipping the secret-scan pre-commit hook, reaching the main branch in autonomous mode (and asks before a merge into it otherwise), a hub session approving, integrating or running kickoff, the reviewer changing the tree or the ledger, and the project's dev server outside background mode; keeps the manager's turn going while a task is ready to dispatch; andamento.js draws the delivery's progress.",
   "modules": [
     "./andamento.js"
   ],
@@ -23,6 +23,17 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-guard.py\"",
             "timeout": 10
           }
         ]
