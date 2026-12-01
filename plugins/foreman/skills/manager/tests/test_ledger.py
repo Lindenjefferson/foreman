@@ -2675,6 +2675,69 @@ state, _ = disk_at("30")
 check("with no disk peak nor floor declared, the reading is kept and nothing warns",
       disk_of(state).get("warning") is None and disk_of(state).get("high_gb") == 50, disk_of(state))
 
+# What the project leaves on this machine: declared in CLAUDE.local.md, measured by footprint and listed by the disk warning.
+avd = os.path.join(disk_root, "out", "emu-a.avd")
+os.makedirs(os.path.join(avd, "snapshots"))
+with open(os.path.join(avd, "userdata.img"), "wb") as handle:
+    handle.write(b"x" * 3000)
+with open(os.path.join(avd, "snapshots", "boot.img"), "wb") as handle:
+    handle.write(b"x" * 2000)
+with open(os.path.join(disk_root, "out", "build.log"), "wb") as handle:
+    handle.write(b"x" * 100)
+lister = f'"{sys.executable}" -c "print(\'stack_a 1kB (virtual 3MB)\'); print(\'stack_b 0.5 kB\'); print(\'no size here\')"'
+with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as handle:
+    handle.write("# p\n\n## Execução em paralelo\n\n- Quanto uma cópia ocupa no pico: memória `4` GB, disco `5` GB\n"
+                 "\n## O que o projeto deixa na máquina\n\n"
+                 "- `out/*.avd` emuladores do projeto\n- `out/build.log`: log da build\n- `nada-*`: sem nada\n"
+                 "- _(um caminho ou glob por linha)_\n- uma crase solta ` aqui\n"
+                 f"- Comando: `{lister}`\n")
+
+
+def footprint(*extra):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FOREMAN_CAPACITY")}
+    return subprocess.run([sys.executable, LEDGER, "--ledger", DISK, "footprint", *extra], capture_output=True,
+                          text=True, encoding="utf-8", env=env, cwd=disk_root)
+
+
+r = footprint("--json")
+got = json.loads(r.stdout) if r.returncode == 0 else {}
+items = got.get("items", [])
+check("footprint measures each declared path and the project command's lines, largest first",
+      [(os.path.basename(i["path"]), i["bytes"]) for i in items] == [("emu-a.avd", 5000), ("stack_a", 1000),
+                                                                       ("stack_b", 500), ("build.log", 100)]
+      and items[0]["item"] == "emuladores do projeto" and items[3]["item"] == "log da build"
+      and items[1]["item"] == "comando" and items[0]["written"], (r.stdout, r.stderr))
+check("footprint names a declared path that matches nothing, and skips placeholders, a stray backtick and lines with "
+      "no size", got.get("missing") == ["nada-*"] and len(items) == 4 and not got.get("errors"), got)
+r = footprint()
+check("footprint prints each item with its size and the total", r.returncode == 0 and "emu-a.avd" in r.stdout
+      and "stack_a" in r.stdout and "total" in r.stdout, (r.stdout, r.stderr))
+state, text = disk_at("100")
+state, text = disk_at("80")
+check("the disk warning asks for ledger.py footprint and the user's yes before anything goes, without measuring",
+      "ledger.py footprint" in (disk_of(state).get("warning") or "") and "yes" in text and "emu-a.avd" not in text, text)
+with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as handle:
+    handle.write("# p\n\n## Execução em paralelo\n\n- Quanto uma cópia ocupa no pico: memória `4` GB, disco `5` GB\n"
+                 "\n## O que o projeto deixa na máquina\n\n- Comando: `exit 3`\n")
+r = footprint("--json")
+got = json.loads(r.stdout) if r.returncode == 0 else {}
+check("a failing project command is reported, not a crash", r.returncode == 0 and got.get("errors"), (r.stdout, r.stderr))
+with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as handle:
+    handle.write("## O que o projeto deixa na máquina\n\n- Comando: `echo 1.5G out`\n")
+got = json.loads(footprint("--json").stdout or "{}")
+check("a project command whose lines end in no size is reported", got.get("errors") and not got.get("items"), got)
+os.remove(os.path.join(disk_root, "CLAUDE.local.md"))
+r = footprint()
+check("with nothing declared, footprint says where to declare it", r.returncode == 0
+      and "O que o projeto deixa na máquina" in r.stdout, (r.stdout, r.stderr))
+with open(os.path.join(disk_root, "CLAUDE.local.md"), "w", encoding="utf-8") as handle:
+    handle.write("# p\n\n## Execução em paralelo\n\n- Quanto uma cópia ocupa no pico: memória `4` GB, disco `5` GB\n")
+state, text = disk_at("200")
+state, text = disk_at("150")
+check("with nothing declared, the disk warning says where to declare it",
+      "O que o projeto deixa na máquina" in (disk_of(state).get("warning") or ""), disk_of(state))
+os.remove(os.path.join(disk_root, "CLAUDE.local.md"))
+
 QUEUE = ".superpowers/queue/ledger.jsonl"
 NEXT = ".superpowers/queue/next-seguinte.jsonl"
 run("start", "--slug", "atual", ledger=QUEUE)

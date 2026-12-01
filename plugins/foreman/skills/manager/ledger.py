@@ -42,6 +42,7 @@ Commands
   capacity [--json] [--rotulo <label> ...] [--esperar]       free memory and disk, the parallel copies that fit, and
                                                               the machine's memory reservation of each labelled copy
   liberar --rotulo <label>                                    frees this project's memory reservation of that label
+  footprint [--json]                                          what the project leaves on this machine, with sizes
 
 Claims, leftover copies and pauses
 ----------------------------------
@@ -431,6 +432,15 @@ unknown (FOREMAN_CAPACITY_DISK_GB overrides it, as in capacity). high_gb is the 
 disk.json beside the ledger (a new slug starts over); warning names a free disk below the "Disco livre mínimo" line of
 CLAUDE.local.md, or a drop from high_gb larger than the claims in flight (at least one) times the disk peak, pointing
 at what verification writes outside the worktree and at leftover copies. It is advice, never pending, like usage.
+The warning then asks for ledger.py footprint, shown to the user with what can go and deleted only on their yes, or,
+with nothing declared, says where to declare it; status itself never measures, so it stays fast in hooks and the mod.
+
+footprint reads the "O que o projeto deixa na máquina" section of CLAUDE.local.md: per bullet a path or glob in
+backticks (relative to the project root, ~ and environment variables expanded) followed by what it is, or Comando:
+`<command>`, run in the system shell from the root (60 s at most), whose lines ending in a size (12kB, 1.5GB, 3 GiB)
+are items (a trailing note in parentheses dropped), for what is not a path (a container stack, a volume). It prints each item, largest first, with its size,
+last write and what it is, the total, the globs that match nothing and a failed command; --json gives {items: [{path,
+item, bytes, written}], missing, errors}. Links and junctions are not followed.
 
 Ledger location
 ---------------
@@ -441,14 +451,18 @@ not JSON stops every command with its line number, so a truncated write is never
 import argparse
 import contextlib
 import datetime
+import glob
 import json
 import os
 import re
 import shutil
+import signal
 import socket
+import stat
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -2902,9 +2916,146 @@ def disk_watch(entries, ledger, held):
                    f"{max(len(held), 1)} cop{'y' if max(len(held), 1) == 1 else 'ies'}")
     if warning:
         warning += (": look for what verification writes outside the worktree (a tool's temporary folder, test "
-                    "output) and for leftover copies")
+                    "output) and for leftover copies; "
+                    + ("run ledger.py footprint, show the user what the project leaves on this machine and propose "
+                       "what can go (a snapshot never read, a worktree already integrated, a finished delivery's stack, "
+                       "a build clone after its artifact), deleting only on their yes" if footprint_lines(root) else
+                       "list what the project leaves on this machine under \"O que o projeto deixa na máquina\" in "
+                       "CLAUDE.local.md, and ledger.py footprint measures it"))
     return {"free_gb": round(free, 2), "high_gb": round(high, 2), "dropped_gb": dropped, "floor_gb": floor,
             "allowed_gb": allowed, "warning": warning}
+
+
+FOOTPRINT_SECTION = "o que o projeto deixa na maquina"
+COMMAND_SECONDS = 60
+UNITS = {"b": 1, "kb": 10 ** 3, "mb": 10 ** 6, "gb": 10 ** 9, "tb": 10 ** 12,
+         "kib": 2 ** 10, "mib": 2 ** 20, "gib": 2 ** 30, "tib": 2 ** 40}
+
+
+def footprint_lines(root):
+    """CLAUDE.local.md, O que o projeto deixa na máquina: its filled bullets with a text in backticks, or None with no
+    such section."""
+    try:
+        with open(os.path.join(root, "CLAUDE.local.md"), encoding="utf-8") as handle:
+            rows = handle.read().splitlines()
+    except (OSError, ValueError):
+        return None
+    lines, inside = None, False
+    for row in rows:
+        if row.startswith("#"):
+            inside = plain_text(row.lstrip("# ").strip()) == FOOTPRINT_SECTION
+            lines = [] if inside and lines is None else lines
+        elif inside and row.lstrip().startswith("- ") and "_(" not in row and re.search(r"`[^`]+`", row):
+            lines.append(row.strip()[2:].strip())
+    return lines
+
+
+def footprint_of(root):
+    """Each declared path or glob (relative to the project root; ~ and environment variables expanded) with its size and
+    last write, and each line of the declared command ending in a size; largest first. None with nothing declared."""
+    lines = footprint_lines(root)
+    if not lines:
+        return None
+    items, missing, errors = [], [], []
+    for line in lines:
+        ticked = re.search(r"`([^`]+)`", line)
+        if plain_text(line).startswith("comando"):
+            listed, error = command_sizes(ticked.group(1), root)
+            items += listed
+            errors += [error] if error else []
+            continue
+        pattern = os.path.expandvars(os.path.expanduser(ticked.group(1).strip()))
+        item = line[ticked.end():].strip(" :;,.-—–") or ticked.group(1).strip()
+        found = glob.glob(pattern if os.path.isabs(pattern) else os.path.join(glob.escape(root), pattern))
+        missing += [] if found else [ticked.group(1).strip()]
+        for match in sorted(found):
+            size, written = tree_size(match)
+            items.append({"path": os.path.normpath(match), "item": item, "bytes": size, "written": written})
+    items.sort(key=lambda entry: -entry["bytes"])
+    return {"items": items, "missing": missing, "errors": errors}
+
+
+def tree_size(path):
+    """Bytes under path and its last write (ISO), never following a link or a junction."""
+    size, latest, stack = 0, 0.0, [path]
+    while stack:
+        current = stack.pop()
+        try:
+            info = os.lstat(current)
+        except OSError:
+            continue
+        latest = max(latest, info.st_mtime)
+        # a junction is a reparse point that lstat does not report as a link
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            try:
+                stack += [entry.path for entry in os.scandir(current)]
+            except OSError:
+                pass
+        else:
+            size += info.st_size
+    written = datetime.datetime.fromtimestamp(latest).isoformat(timespec="minutes") if latest else None
+    return size, written
+
+
+def command_sizes(command, root):
+    """The project command's lines that end in a size (12kB, 1.5GB, 3 GiB; a trailing note in parentheses dropped), as
+    items; and an error, or None."""
+    # Output goes to a file, not a pipe: a child left running would hold a pipe past the limit (as in gate.py).
+    with tempfile.TemporaryFile() as out:
+        process = subprocess.Popen(command, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=out,
+                                   stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        try:
+            code = process.wait(timeout=COMMAND_SECONDS)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            return [], f"{command}: timed out after {COMMAND_SECONDS}s"
+        out.seek(0)
+        text = out.read().decode("utf-8", errors="replace")
+    if code:
+        return [], f"{command}: exit {code}: {text.strip()[-300:]}"
+    items = []
+    for row in text.splitlines():
+        row = re.sub(r"\s*\([^()]*\)\s*$", "", row.strip())
+        sized = re.search(r"^(.*?)\s+(" + NUMBER + r")\s*([kmgt]?i?b)$", row, re.IGNORECASE)
+        if sized and sized.group(3).lower() in UNITS:
+            items.append({"path": sized.group(1), "item": "comando", "written": None,
+                          "bytes": int(gigabytes(sized.group(2)) * UNITS[sized.group(3).lower()])})
+    if text.strip() and not items:
+        return [], f"{command}: no line ends in a size (name, then a size such as 1.5GB)"
+    return items, None
+
+
+def human(size):
+    for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
+        if size >= scale:
+            return f"{size / scale:.2f} {unit}"
+    return f"{size} B"
+
+
+def footprint(args):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(args.ledger)))
+    found = footprint_of(root)
+    if args.json:
+        print(json.dumps(found or {"items": [], "missing": [], "errors": []}))
+        return
+    if not found:
+        print("nothing declared: list what the project leaves on this machine, a path or glob in backticks per line "
+              "(and optionally Comando: `<command>` printing a name and a size per line), under \"## O que o projeto "
+              "deixa na máquina\" in CLAUDE.local.md")
+        return
+    for item in found["items"]:
+        print(f"{human(item['bytes']):>9}  {item['written'] or '':16}  {item['path']}  ({item['item']})")
+    print(f"total {human(sum(item['bytes'] for item in found['items']))}")
+    if found["missing"]:
+        print(f"nothing matches: {', '.join(found['missing'])}")
+    for error in found["errors"]:
+        print(f"command failed: {error}")
 
 
 def count(text):
@@ -3024,6 +3175,9 @@ def main():
                          help="reserve the peak for this job (a task id, qa, manager:<task>); repeat per copy")
     command.add_argument("--esperar", action="store_true", help="with --rotulo: wait for the reservation, in turn")
     command.set_defaults(run=capacity)
+    command = commands.add_parser("footprint")
+    command.add_argument("--json", action="store_true")
+    command.set_defaults(run=footprint)
     command = commands.add_parser("liberar")
     command.add_argument("--rotulo", required=True)
     command.set_defaults(run=liberar)
