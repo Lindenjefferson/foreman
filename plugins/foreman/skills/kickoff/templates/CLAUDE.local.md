@@ -13,6 +13,13 @@ O Claude Code lê este arquivo junto com o `CLAUDE.md`, e ele fica fora do git: 
 
 - Ambiente dos comandos: _(o prefixo, entre crases, que todo comando do projeto precisa nesta máquina, como `export PATH="/c/ferramentas/node:$PATH"`; o `gate.py` e os agentes o rodam antes de cada comando; sem ele, nada)_
 
+## O que o projeto deixa na máquina
+
+O que o projeto cria fora do código nesta máquina (emuladores, clones de build, cópias, pastas de saída, pilhas de contêiner). O `ledger.py footprint` mede só isso, sem varrer o disco, e o aviso de disco do `status` manda rodá-lo quando o disco cai.
+
+- _(um caminho ou glob por linha, entre crases, seguido do que é, como `~/.android/avd/app-*.avd` emuladores do app)_
+- Comando: _(opcional, entre crases: o que não é caminho, como uma pilha de contêineres; imprime uma linha por item, com o nome e o tamanho no fim, como `1.5GB`)_
+
 ## Uso da conta
 
 O mod do plugin grava o uso da assinatura (janela de 5 horas e semana) ao lado do ledger, e o `manager` economiza ou pausa por ele. Sem estas linhas valem os números padrão.
