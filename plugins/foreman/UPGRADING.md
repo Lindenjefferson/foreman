@@ -4,6 +4,17 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.18.0 — boas práticas do dono
+
+Pela nota de boas práticas do dono, conferida contra os ledgers dos projetos (decisão do dono: entram mesmo sem um caso nos ledgers).
+
+- **O fim da vez com tarefa pronta vira checagem** (melhoria): um hook `Stop` (`hooks/stop-guard.py`) roda `ledger.py status --json` (0,7 s num ledger real) e, com tarefa pronta e não despachada (o `idle` do `status`), sem pausa, sem passo `ask` e sem espera de uso, faz a vez seguir, dizendo quais despachar. Uma vez por parada (`stop_hook_active`), para não prender quem tem motivo para parar; o ledger não sabe qual sessão é o manager, então o texto diz à sessão que não conduz a entrega, ou a quem o usuário pediu para parar, que encerre. Número: vezes encerradas com tarefa pronta por mais de uma hora (meta 0).
+- **O `reviewer` só lê** (melhoria): o `bash-guard.py` nega ao agente `reviewer` (pelo `agent_type` do hook) os mesmos passos que nega à sessão de hub: git que não só lê, `ledger.py` que não seja `status`, o `gate.py`. Um script que escreve por dentro ainda passa. Número: runs do `reviewer` com a árvore mudada (meta 0).
+- **Kickoff com um `AGENTS.md`** (melhoria): o `CLAUDE.md` o importa (`@AGENTS.md`); num `CLAUDE.md` existente, só o import entra. Número: projetos com regras em `AGENTS.md` e `CLAUDE.md` sem import (meta 0).
+- **Doc de módulo só com o que o código não mostra** (melhoria): o molde fica com Status, Propósito e Decisões de design; saem Arquivos-chave, Fluxo de dados e Dependências, que o código já dá e que envelheciam (3 achados de doc de módulo desatualizada nos ledgers). O `dev` atualiza o doc quando muda o propósito, uma decisão ou o Status. Número: achados de doc de módulo desatualizada (meta 0).
+
+**Ao atualizar:** a skill `atualizar` traz a linha nova da documentação ao `CLAUDE.md` do projeto e propõe tirar as seções Arquivos-chave, Fluxo de dados e Dependências dos `docs/modulos/` existentes (escritas pela IA; o que o dono escreveu vai para a aprovação dele). Nada mais muda: o hook `Stop` e a guarda do `reviewer` valem depois do `/reload-plugins`.
+
 ## 1.17.1 — o comando do `footprint` no shell do gate, e dois defeitos do backlog
 
 - **O `Comando:` do `footprint` roda como o `gate.py` roda os comandos do projeto** (defeito; um app do autor, foreman 1.17.0): no Windows ele rodava no cmd.exe, e um comando escrito para o Git Bash, como pede o `CLAUDE.md` dos projetos, falhava com "exit 1" e saída vazia (aspas simples, `grep` fora do PATH). Agora roda no mesmo Git Bash do gate, depois do prefixo "Ambiente dos comandos" do `CLAUDE.local.md`. Número: comandos do `footprint` reescritos para o cmd.exe (meta 0).

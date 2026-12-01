@@ -17,9 +17,11 @@ def project(commands):
     return folder
 
 
-def run(folder, command, background=False, tool="Bash", cwd=None, mode=None, session=None):
+def run(folder, command, background=False, tool="Bash", cwd=None, mode=None, session=None, agent=None):
     payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or folder,
                "tool_input": {"command": command, "run_in_background": background}}
+    if agent:
+        payload["agent_type"] = agent
     if mode:
         payload["permission_mode"] = mode
     if session:
@@ -760,6 +762,20 @@ pre = config["hooks"]["PreToolUse"]
 check("hooks.json registers bash-guard.py for Bash and PowerShell",
       len(pre) == 1 and pre[0]["matcher"] == "Bash|PowerShell"
       and "${CLAUDE_PLUGIN_ROOT}/hooks/bash-guard.py" in pre[0]["hooks"][0]["command"], json.dumps(config))
+
+# The reviewer only reads and reports: inside it (agent_type reviewer, plain or namespaced) the guard denies what
+# changes the tree or the ledger, as it does for a hub session; the main session and other agents are untouched.
+for agent in ("foreman:reviewer", "reviewer"):
+    for command in ("git commit -m x", "git checkout -- a.ts", "git stash", "git reset --hard",
+                    "python ledger.py add --agent reviewer --verdict PASS", "python gate.py"):
+        reason = run(configured, command, agent=agent)[1]
+        check(f"the reviewer ({agent}) may not change the tree or the ledger: {command!r}",
+              reason and reason[0] == "deny" and "reviewer" in reason[1], str(reason))
+for command in ("git diff main..HEAD", "git log -p main..HEAD", "python ledger.py status", "npm test"):
+    check(f"the reviewer reads and runs tests: {command!r}", run(configured, command, agent="foreman:reviewer")[1] is None)
+check("another agent, another plugin's reviewer and the main session still commit",
+      run(configured, "git commit -m x", agent="foreman:dev")[1] is None
+      and run(configured, "git commit -m x", agent="other:reviewer")[1] is None and run(configured, "git commit -m x")[1] is None)
 
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)

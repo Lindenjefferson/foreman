@@ -40,8 +40,7 @@ Os três usam o **mesmo slug da entrega**, e cada pasta aparece na primeira entr
 **Spec de origem**: <arquivo e seção>
 
 ## Propósito
-## Arquivos-chave
 ## Decisões de design
-## Fluxo de dados
-## Dependências
 ```
+
+Só o que o código não mostra: o porquê de cada decisão, as restrições e o que foi descartado. Lista de arquivos, fluxo de dados e dependências o código já dá, e uma cópia deles envelhece.

@@ -84,7 +84,9 @@ commit, merge, push, fetch, pull, reset and init too; any ledger.py command but 
 pre-commit-secret-scan.py --install-pre-commit (the first writing steps of a kickoff). A script counts when it runs:
 as the program, as the script of python, py, sh or bash (also through python.sh and behind uv, poetry, pipenv, hatch
 or pdm run), or as python -m <name>; reading
-its file (cat, grep, ls) passes. The reason reads "hub session: <step> belongs to the project's session". A hub
+its file (cat, grep, ls) passes. The reason reads "hub session: <step> belongs to the project's session". The
+reviewer agent (payload agent_type reviewer or foreman:reviewer) is denied the same steps, so it only reads and runs
+tests; its reason reads "reviewer: <step> changes the tree or the ledger" (a script that writes by itself still can). A hub
 session that is not the "dono" is denied hub.py delegate, add, set, remove, liberar and init ("another hub session took over
 this root"); status and abrir pass. In any session, those writing commands are denied when the root they name
 (--raiz, else the session's directory) has a valid hub.json whose dono is another session (no session_id included);
@@ -852,8 +854,8 @@ def git_reads(name, rest):
 
 
 def hub_denial(command, powershell, role, cwd, session_id):
-    """Why the command may not run, or None: a hub session (role "owner" or "former", None for any other) only reads
-    and delegates; a registry that exists is written only by its dono; hub.py claim runs only from SessionStart."""
+    """Why the command may not run, or None: a hub session (role "owner" or "former", None for any other) and the
+    reviewer agent (role "reviewer") only read, the hub delegating; a registry that exists is written only by its dono; hub.py claim runs only from SessionStart."""
     for program, arguments, _ in simple_commands(command, powershell):
         hub = script_args(program, arguments, "hub.py")
         sub = next((word for word in hub or [] if word in HUB_COMMANDS), None)
@@ -883,6 +885,9 @@ def hub_denial(command, powershell, role, cwd, session_id):
             step = "gate.py"
         elif "--install-pre-commit" in (script_args(program, arguments, "pre-commit-secret-scan.py") or []):
             step = "pre-commit-secret-scan.py --install-pre-commit"
+        if step and role == "reviewer":
+            return (f"reviewer: {step} changes the tree or the ledger. The reviewer only reads and reports; the "
+                    "fix goes in its report, for the dev, and the manager records it.")
         if step:
             return (f"hub session: {step} belongs to the project's session. The hub only reads and delegates: send "
                     "the request with hub.py delegate, and the user approves in the project's window.")
@@ -1070,6 +1075,9 @@ def main():
         role = hub_session(cwd, payload.get("session_id"))
     except Exception:
         role = None
+    agent = payload.get("agent_type") or ""
+    if role is None and agent in ("reviewer", "foreman:reviewer"):
+        role = "reviewer"
     hub_reason = hub_denial(command, powershell, role, cwd, payload.get("session_id"))
     if not hub_reason and mode and mode not in UNATTENDED and starts_delivery(command, powershell):
         json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
