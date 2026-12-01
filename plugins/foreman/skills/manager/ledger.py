@@ -153,7 +153,7 @@ notification. status lists each run still with no seconds (unmeasured: agent, ta
 left out) with the measure --at that fills it, so a notification that arrived after a compaction is never lost.
 
 status gives each claim in flight its waiting_minutes, partial_report (true from 90 minutes on: its line asks for a
-partial report by SendMessage) and, for a claim with no worktree whose delivery head moved since, committed: the dev
+partial report by SendMessage, or, when ListAgents no longer lists the agent, the fallen-session rule) and, for a claim with no worktree whose delivery head moved since, committed: the dev
 commits straight on the branch, so its work may be in and its report waiting to be added.
 
 Deferred items and recommendations
@@ -437,7 +437,8 @@ with nothing declared, says where to declare it; status itself never measures, s
 
 footprint reads the "O que o projeto deixa na máquina" section of CLAUDE.local.md: per bullet a path or glob in
 backticks (relative to the project root, ~ and environment variables expanded) followed by what it is, or Comando:
-`<command>`, run in the system shell from the root (60 s at most), whose lines ending in a size (12kB, 1.5GB, 3 GiB)
+`<command>`, run from the root as gate.py runs the project's commands (Git Bash on Windows, after the Ambiente dos
+comandos prefix; 60 s at most), whose lines ending in a size (12kB, 1.5GB, 3 GiB)
 are items (a trailing note in parentheses dropped), for what is not a path (a container stack, a volume). It prints each item, largest first, with its size,
 last write and what it is, the total, the globs that match nothing and a failed command; --json gives {items: [{path,
 item, bytes, written}], missing, errors}. Links and junctions are not followed.
@@ -2400,7 +2401,9 @@ def status(args):
                  "go on" if committed(claim, head) else "")
         if wait is not None and wait >= PARTIAL_REPORT_MINUTES:
             since += (f"; past {PARTIAL_REPORT_MINUTES} minutes: ask it for a partial report (SendMessage): causes "
-                      "found, commits, open hypothesis, and decide with the user whether it goes on")
+                      "found, commits, open hypothesis, and decide with the user whether it goes on; if ListAgents "
+                      "no longer lists it, its session fell: commits on the delivery branch, add it; in its "
+                      "worktree, integrate it; none, release it")
         pending.append(f"dev {task} dispatched at {at}, for plan cycle {later}: add it as soon as it reports (the "
                        f"ledger holds it out of this cycle) and integrate it once this cycle closes, or release "
                        f"--task {task}{since}" if later else
@@ -3002,10 +3005,14 @@ def tree_size(path):
 def command_sizes(command, root):
     """The project command's lines that end in a size (12kB, 1.5GB, 3 GiB; a trailing note in parentheses dropped), as
     items; and an error, or None."""
+    import gate  # the shell and the Ambiente dos comandos prefix the gate runs the project's commands with
+    shell, prefix = gate.bash(), gate.environment(root)
+    line = f"{prefix} && {command}" if prefix else command
     # Output goes to a file, not a pipe: a child left running would hold a pipe past the limit (as in gate.py).
     with tempfile.TemporaryFile() as out:
-        process = subprocess.Popen(command, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=out,
-                                   stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        process = subprocess.Popen([shell, "-c", line] if shell else line, shell=not shell, cwd=root,
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                   start_new_session=os.name != "nt")
         try:
             code = process.wait(timeout=COMMAND_SECONDS)
         except subprocess.TimeoutExpired:

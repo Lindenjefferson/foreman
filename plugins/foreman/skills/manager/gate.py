@@ -642,10 +642,10 @@ def of_task(item, task):
         len(run) > 1 and any(parts[at:at + len(run)] == run for at in range(len(parts) - len(run))))
 
 
-def environment():
-    """The prefix of the "Ambiente dos comandos" line of CLAUDE.local.md, or None."""
+def environment(root=""):
+    """The prefix of the "Ambiente dos comandos" line of CLAUDE.local.md (in root, else here), or None."""
     try:
-        text = open("CLAUDE.local.md", encoding="utf-8").read()
+        text = open(os.path.join(root, "CLAUDE.local.md"), encoding="utf-8").read()
     except OSError:
         return None
     found = re.search(r"(?mi)^\s*[-*]\s*Ambiente dos comandos" + LABEL + r"*:\s*`([^`]+)`", text)

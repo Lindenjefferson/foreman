@@ -4,6 +4,14 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.17.1 — o comando do `footprint` no shell do gate, e dois defeitos do backlog
+
+- **O `Comando:` do `footprint` roda como o `gate.py` roda os comandos do projeto** (defeito; um app do autor, foreman 1.17.0): no Windows ele rodava no cmd.exe, e um comando escrito para o Git Bash, como pede o `CLAUDE.md` dos projetos, falhava com "exit 1" e saída vazia (aspas simples, `grep` fora do PATH). Agora roda no mesmo Git Bash do gate, depois do prefixo "Ambiente dos comandos" do `CLAUDE.local.md`. Número: comandos do `footprint` reescritos para o cmd.exe (meta 0).
+- **Claim de uma sessão que caiu** (defeito; um app do autor, foreman 1.15.0): com o claim aberto há 90 min, o `status` mandava pedir relatório parcial por SendMessage, impossível com o agente morto junto da sessão. Agora a mesma linha diz que, se o `ListAgents` não lista mais o agente, vale a regra do `SKILL.md` (commits na branch, `add`; na worktree, integrar; sem commits, `release`). Número: claims abertas de agente morto (meta 0).
+- **Varredura de segurança com a entrega numa worktree fora da pasta da sessão** (defeito; um projeto do autor, foreman 1.16.6): o `references/security.md` agora diz que a skill `claude-security` recusa esse caminho sem `CLAUDE_SECURITY_ROOT_ELSEWHERE=1` e que a pasta do relatório nasce na pasta da sessão. Número: varreduras recusadas pelo caminho (meta 0).
+
+**Ao atualizar:** nada muda. Saem os contornos de escrever o `Comando:` para o cmd.exe (aspas duplas, `findstr`); o comando assim escrito segue funcionando quando também vale no bash.
+
 ## 1.17.0 — o que o projeto deixa na máquina
 
 - **A lista do que o projeto deixa na máquina, medida sem varrer o disco** (melhoria; pedido do dono, por um app do autor, foreman 1.16.7): o disco perdeu cerca de 50 GB em 10 dias, e o aviso de disco do `status` disparou várias vezes dizendo só "look for what verification writes outside"; a origem (snapshots de emuladores nunca lidos, pilhas de contêiner de entregas encerradas, clones de build) só apareceu com uma varredura do disco inteiro, de 3 a 10 min. Agora o `CLAUDE.local.md` ganha a seção "O que o projeto deixa na máquina", com um caminho ou glob por linha e, para o que não é caminho, um comando do projeto que imprime nome e tamanho; o `ledger.py footprint` mede só isso, e o aviso de disco do `status` manda rodá-lo, mostrar a lista ao dono e apagar só com o aval dele (decisão do dono: no aviso e a pedido, não em toda entrega). O `status` não mede, para seguir rápido no hook de início de sessão e no mod. Sem a seção, o aviso diz onde declará-la. Número: GB que só uma varredura do disco achou (meta 0).
