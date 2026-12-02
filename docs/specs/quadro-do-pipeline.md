@@ -38,7 +38,7 @@ A ideia é a terceira peça que o dono escolheu do quadro da Omie: estações em
 
 ## Abordagens
 
-- **A. No `/andamento`, por projeto** (recomendada). O `status --json` ganha a chave `pipeline`, e o mod a desenha. Reaproveita a leitura que já existe e não toca prompt nenhum. Limite: mostra um projeto por vez.
+- **A. No `/andamento`, por projeto** (escolhida pelo dono). O `status --json` ganha a chave `pipeline`, e o mod a desenha. Reaproveita a leitura que já existe e não toca prompt nenhum. Limite: mostra um projeto por vez.
 - **B. No hub, entre projetos.** Uma matriz de projetos por estações, a mais parecida com a Omie. Custa caro: o hub roda `hub.py status` a cada turno e o modelo o reescreve, então a matriz gasta tokens em todo turno. Além disso, o hub só resume projeto que tem ledger, e não leria radar nem produção sem uma leitura nova dentro de cada projeto.
 - **C. As duas.** A, mais uma palavra por projeto no hub (a estação da entrega). Fica em espera até o quadro provar uso em duas entregas.
 
@@ -139,7 +139,9 @@ Se o radar mudar os nomes, só o adaptador muda.
   - `hooks/tests/andamento.test.ts`: o quadro com e sem a chave, a saída em texto, o teto de 12 e a saída da "Próxima entrega".
 - Arquivos tocados: `skills/manager/ledger.py`, `hooks/andamento.js`, os dois testes, `UPGRADING.md`, `docs/roadmap.md` e, se o diagrama do fluxo mudar, `docs/diagramas/`.
 
-## Perguntas ao dono
+## Decisões do dono
+
+O dono seguiu a recomendação em todas, para manter o fluxo redondo e evitar casos de canto (decisão do dono). Cada item abaixo vale como decidido.
 
 1. **Onde o quadro mora?** Recomendo a A (no `/andamento`, por projeto), com o hub em espera até duas entregas de uso.
 2. **A unidade muda por estação (pedido, entrega, tarefa, versão), ou é sempre a entrega, como na Omie?** Recomendo a mista. Num projeto só, "entrega" daria quase sempre um quadrado por estação.
