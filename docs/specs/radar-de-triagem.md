@@ -42,7 +42,7 @@ O `feedback-plugin` das duas entregas seguintes traz os dois. Se não mudarem, a
 
 ## Abordagens
 
-- **A. Fila no `ledger.py`, ao lado do ledger** (recomendada). Um arquivo de eventos fora do git, escrito só por um subcomando; a cópia no git é uma seção do relatório de qualidade. As perguntas viram campos obrigatórios e o destino é calculado. Dá checagem e número, o hub lê sem escrever no projeto e repete o molde da Produção. Custa um subcomando novo e a reconstrução da fila num clone.
+- **A. Fila no `ledger.py`, ao lado do ledger** (escolhida pelo dono). Um arquivo de eventos fora do git, escrito só por um subcomando; a cópia no git é uma seção do relatório de qualidade. As perguntas viram campos obrigatórios e o destino é calculado. Dá checagem e número, o hub lê sem escrever no projeto e repete o molde da Produção. Custa um subcomando novo e a reconstrução da fila num clone.
 - **B. `docs/radar.md` no git, no formato do roadmap.** É legível e não pede script. Mas é só texto de prompt, sem checagem nem número. O pedido que chega fora de uma entrega pede commit na branch principal, o mesmo motivo que recusou a opção C da Produção. E o hub teria de interpretar Markdown.
 - **C. Só o contador.** O `start` conta quantas vezes cada adiado já foi movido e, na segunda, exige a decisão do dono. É a menor mudança e resolve sozinha o único problema medido. Não traz fila, perguntas, volta da produção nem leitura para o Quadro.
 
@@ -91,7 +91,9 @@ A recomendada contém a C: o contador é a primeira tarefa e sobrevive se a fila
 - As linhas "Número:" no histórico (`UPGRADING.md`), o roadmap, o `docs/como-e-uma-entrega.md` e o diagrama do fluxo.
 - Arquivos centrais: `plugins/foreman/skills/manager/ledger.py`, `gate.py`, `SKILL.md` e `references/autonomous.md`, e `plugins/foreman/skills/hub/hub.py`.
 
-## Perguntas ao dono
+## Decisões do dono
+
+O dono seguiu a recomendação em todas, para manter o fluxo redondo e evitar casos de canto (decisão do dono). Cada item abaixo vale como decidido.
 
 1. **A, B ou C?** Recomendo A, com o contador (C) como primeira tarefa. Se quiser o menor passo, C sozinho já move o número medido.
 2. **O `moved to` passa a cair no radar, em vez de voltar como adiado a cada `start`?** Isso muda o fluxo. Recomendo sim, só com o radar ligado, e tirar o caminho antigo quando o radar se provar.
