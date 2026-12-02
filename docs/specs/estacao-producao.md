@@ -4,7 +4,7 @@
 
 Hoje a entrega termina no ✋ 2: merge, tag `v<versão>` e branch apagada (`skills/manager/SKILL.md`, passo 7). O que acontece em produção não fica registrado em lugar nenhum. O ledger não registra nem o merge, e o `start --archive` da entrega seguinte arquiva o ledger, muitas vezes antes de existir resultado. Um defeito que o dono acha em produção ou um rollback só voltam se alguém lembrar. Num app do autor, um formulário quebrado abaixo de 768 px foi achado pelo dono em produção e custou um `fix-4` e cerca de 1h15m de publicação (roadmap, "Componente reutilizado sem e2e no contexto em que é montado"). Esse item pede justamente contar "achado pelo dono em produção" por entrega.
 
-A ideia vem da última estação do pipeline de produto da Omie ("Produção: teste em produção, ok testado ou rollback"), cujo resultado volta para o radar de triagem. É a primeira de três peças que o dono escolheu trazer, nesta ordem: Produção, Radar de triagem e Quadro do pipeline. O radar vai ler o que esta estação registra.
+A ideia vem da última estação de um pipeline de produto de referência ("Produção: teste em produção, ok testado ou rollback"), cujo resultado volta para o radar de triagem. É a primeira de três peças que o dono escolheu trazer, nesta ordem: Produção, Radar de triagem e Quadro do pipeline. O radar vai ler o que esta estação registra.
 
 **Meta** (números do relatório de qualidade): "defeitos achados em produção por entrega" e "rollbacks por entrega", por origem, com meta 0. Toda versão com tag tem um resultado no relatório da entrega seguinte, e todo rollback ou defeito volta como item com decisão antes do gate seguinte. O `feedback-plugin` das duas entregas seguintes traz esses números. Se nas duas tudo ficar "sem registro", a regra sai (filtro 4 do `CLAUDE.md`).
 
@@ -35,7 +35,7 @@ A ideia vem da última estação do pipeline de produto da Omie ("Produção: te
 ## Abordagens
 
 - **A. Registro à parte, cobrado no próximo `start`** (escolhida pelo dono). O resultado fica num arquivo ao lado do ledger, lido pelo `status`, pelo `start` e pelo gate. Nada trava, a volta reaproveita o caminho dos itens "moved to" e a mudança é minor.
-- **B. ✋ 3: a entrega só fecha com o resultado.** É o mais parecido com a Omie. Recusado: trava o projeto que publica dias depois, contraria "nenhum agente parado" e convida a registrar "ok" só para destravar.
+- **B. ✋ 3: a entrega só fecha com o resultado.** É o mais parecido com o pipeline de referência. Recusado: trava o projeto que publica dias depois, contraria "nenhum agente parado" e convida a registrar "ok" só para destravar.
 - **C. Só documento** (um histórico no `docs/operacao.md`). Recusado: não tem checagem nem número, nada fica legível para o radar, e preencher pede commit na branch principal fora de uma entrega.
 
 ## Desenho decidido

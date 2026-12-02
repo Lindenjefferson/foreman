@@ -6,7 +6,7 @@ Hoje um pedido só existe na conversa. O manager dimensiona o que o dono pede no
 
 O único caminho que atravessa entregas é o item adiado `moved to`. O `start` o traz do último relatório de qualidade; quando a decisão nomeia outra entrega, ele é repassado já resolvido, sem contar quantas vezes (docstring do `ledger.py`, "Items moved from the quality report"). Num projeto do autor, 11 achados de documentação foram movidos para uma `passada-de-docs` em quatro entregas seguidas, e essa entrega nunca abriu (roadmap, "Adiado movido sem fim").
 
-A ideia vem do radar da Omie: todo pedido responde a seis perguntas antes de entrar no pipeline, e o resultado de produção volta para ele. É a segunda das três peças que o dono escolheu: Produção ([spec](estacao-producao.md), na branch `feat/estacao-producao`), Radar e Quadro.
+A ideia vem de um radar de triagem de produto: todo pedido responde a seis perguntas antes de entrar no pipeline, e o resultado de produção volta para ele. É a segunda das três peças que o dono escolheu: Produção ([spec](estacao-producao.md), na branch `feat/estacao-producao`), Radar e Quadro.
 
 Só o adiado sem fim está medido. A fila e as seis perguntas entram por pedido do dono, e a regra de saída abaixo vale para elas.
 
