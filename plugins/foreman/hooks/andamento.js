@@ -6,9 +6,11 @@
 // cycle, whether it is paused and
 // the tasks and cycles left; the tasks in flight with their time, a verdict no next step covers and what comes next;
 // and the VALIDAR items waiting, in the warning color. Only the first row dims while Claude works.
-// /andamento opens a pane with what is left per cycle, the current cycle's runs, the next steps, the decisions
-// waiting with the recommendation the ledger holds for each, the earlier cycles
-// and the other fronts (each worktree with a ledger of its own), and answers in text where nothing draws. Every rule
+// /andamento opens a pane in plain words, no ledger codes: what runs now, a table of the plan's cycles (tasks and
+// where each stands), what the current cycle did, what comes next, what waits for the user (the VALIDAR items with
+// the recommendation the ledger holds for each, the next delivery's too), the next delivery, the later deliveries
+// the deferred items were moved to (and the ones with no delivery yet), the earlier cycles, the delivery's files and
+// the other fronts (each worktree with a ledger of its own), and answers in text where nothing draws. Every rule
 // stays in ledger.py (its steps and scope): this file only lays them out. It checks the ledger file every 5 s and
 // runs ledger.py again only when the file changed, or once a minute (every 5 minutes while there is no ledger file).
 // It runs ledger.py with the first of python and python3 that is Python 3, as hooks/python.sh does. It also writes
@@ -30,6 +32,9 @@ const POLL_MS = 5000
 const REFRESH_MS = 60000
 const IDLE_REFRESH_MS = 300000
 const AGENT = { reviewer: 'revisão', qa: 'qa' }
+// each verdict of the ledger, as the user says it
+const VERB = { DONE: 'terminou', DONE_WITH_CONCERNS: 'terminou com ressalvas', BLOCKED: 'travou',
+               NEEDS_CONTEXT: 'pediu mais contexto', PASS: 'aprovou', FAIL: 'reprovou' }
 const GAP = '   '
 // How each part of the band is drawn: the quiet ones dim, color only where something runs, failed or waits for you.
 const TONE = {
@@ -69,17 +74,13 @@ function listed(items) {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`
 }
 
-function thousands(count) {
-  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-}
-
 function waiting(r) {
   return (r.validar || []).filter((item) => typeof item === 'object' && item.decision === null)
 }
 
-// A plan may name its cycles "Ciclo 3": the word is said once.
+// A plan may name its cycles "Ciclo 3" or "ciclo-3": the word is said once.
 function cycleName(name) {
-  return String(name).replace(/^ciclo\s+/i, '')
+  return String(name).replace(/^ciclo[\s_-]+/i, '')
 }
 
 function title(r) {
@@ -89,7 +90,7 @@ function title(r) {
     : name === String(scope.position) ? `ciclo ${scope.position} de ${scope.total}`
     : `ciclo ${name} (${scope.position}º de ${scope.total})`
   const modes = [...(r.autonomous ? ['autônomo'] : []), ...(r.usage && r.usage.economy ? ['econômico'] : [])]
-  return [String(r.slug).replace(/[-_]+/g, ' '), cycle, ...(modes.length ? [`modo ${listed(modes)}`] : []),
+  return [named(r.slug), cycle, ...(modes.length ? [`modo ${listed(modes)}`] : []),
           ...(r.paused ? ['pausada'] : [])].join(', ')
 }
 
@@ -134,7 +135,8 @@ function said(step) {
   // a step with a task is a round of the spec or plan review loop, before the code
   const agent = step.task ? `revisão ${step.task === 'spec' ? 'da spec' : 'do plano'}` : AGENT[step.agent] ?? step.agent
   switch (step.step) {
-    case 'dev': return step.task ? `dev na ${taskName(step.task)} (voltou ${step.verdict})` : 'primeira tarefa do dev'
+    case 'dev': return step.task ? `dev de novo na ${taskName(step.task)} (${VERB[step.verdict] ?? step.verdict})`
+      : 'primeira tarefa do dev'
     case 'reviewer': return 'revisão'
     case 'qa': return step.rerun ? 'qa de novo nos cenários da correção' : 'qa'
     case 'fix': return `correção (${plural(step.open, 'achado', 'achados')} ${step.agent === 'qa' ? 'do qa' : 'da revisão'})`
@@ -142,7 +144,7 @@ function said(step) {
     case 'ask': return `falar com você (${agent} ainda reprova depois ${step.task ? `de ${step.rounds} rodadas` : 'da correção'})`
     case 'stop': return `parar e registrar como VALIDAR (${agent} ainda reprova depois de ${step.rounds} rodadas)`
     case 'waive': return `dispensar a ${agent} (${plural(step.open, 'achado aberto vai', 'achados abertos vão')} para a Errata)`
-    case 'decide': return `decidir ${step.id}: ${step.text}`
+    case 'decide': return `decidir ${step.id}: ${short(step.text)}`
     case 'resume': return `retomar a entrega (pausada: ${step.text})`
     case 'security': return `varredura de segurança (${step.reason})`
     case 'leftover': return `limpar a sobra ${step.path ?? step.branch}`
@@ -220,72 +222,113 @@ export function bandRows(r, now, columns = Infinity) {
     .flatMap((row) => rowText(row).length <= columns ? [row] : row.map((part) => [part]))
 }
 
-function row(cells) {
-  const widths = [14, 10, 20, 8, 9]
-  return cells.map((cell, index) => String(cell).padEnd(widths[index])).join(' ').trimEnd()
+// The name of a delivery as the band writes it: its slug with spaces.
+function named(slug) {
+  return String(slug).replace(/[-_]+/g, ' ')
+}
+
+// One run of the cycle, in words: "dev terminou a T2.2 (3 min)", "revisão reprovou, com 2 problemas abertos (1 min)".
+function done(run) {
+  const verb = VERB[run.verdict] ?? run.verdict
+  const time = run.seconds ? ` (${duration(run.seconds)})` : ''
+  if (run.agent === 'dev') return `dev ${verb}${run.task ? ` a ${taskName(run.task)}` : ''}${time}`
+  const who = run.task === 'spec' ? 'revisão da spec' : run.task === 'plan' ? 'revisão do plano' : AGENT[run.agent] ?? run.agent
+  const open = run.open ? `, com ${plural(run.open, 'problema aberto', 'problemas abertos')}` : ''
+  return `${who} ${verb}${open}${run.waived ? ', dispensada' : ''}${time}`
+}
+
+// A cycle's findings in words: "1 problema importante e 2 menores".
+function found(cycle) {
+  const kinds = [[cycle.critical, 'crítico', 'críticos'], [cycle.important, 'importante', 'importantes'],
+                 [cycle.minor, 'menor', 'menores']].filter(([count]) => count)
+  if (!kinds.length) return 'nenhum problema'
+  return listed(kinds.map(([count, one, many], index) =>
+    index ? `${count} ${count === 1 ? one : many}` : `${plural(count, 'problema', 'problemas')} ${count === 1 ? one : many}`))
+}
+
+// A long item, cut to one line at a word: the whole text stays in the ledger.
+function short(text, max = 120) {
+  const plain = String(text).replace(/\s*\(moved here by [^)]*\)\s*$/i, '')
+  return plain.length <= max ? plain : `${plain.slice(0, plain.lastIndexOf(' ', max - 1))}…`
+}
+
+// The plan's cycles as a table: each one's tasks and where it stands ("✓ feito", "● rodando T1 (1 de 2 feitas)",
+// "não começou"), in columns three spaces apart.
+function cycleTable(r) {
+  const running = Object.keys(r.dispatched || {})
+  const rows = r.scope.cycles.map((cycle) => {
+    const tasks = cycle.tasks || []
+    const now = cycle.left.filter((task) => running.includes(task))
+    const count = `${tasks.length - cycle.left.length} de ${tasks.length} feitas`
+    const state = !cycle.left.length ? '✓ feito'
+      : now.length ? `● rodando ${now.map(taskName).join(', ')} (${count})`
+      : cycle.left.length < tasks.length || cycleName(cycle.cycle) === cycleName(r.scope.current) ? `em andamento (${count})`
+      : 'não começou'
+    return [cycleName(cycle.cycle), short(tasks.join(', '), 40), state]
+  })
+  const table = [['Ciclo', 'Tarefas', 'Estado'], ...rows]
+  const widths = [0, 1].map((column) => Math.max(...table.map((cells) => cells[column].length)))
+  return table.map((cells) => cells.map((cell, column) => (column < 2 ? cell.padEnd(widths[column]) : cell)).join('   '))
+}
+
+// The deferred items each later delivery will take (a decision "moved to <slug>: ..."), and the ones with no decision
+// yet, under "sem entrega ainda"; a decided item that moves nowhere (discarded, fixed) is left out.
+function later(deferred) {
+  const groups = new Map()
+  for (const item of deferred || []) {
+    if (!item || typeof item !== 'object') continue
+    const moved = /^moved to ([a-z0-9][\w.-]*):/i.exec(item.decision || '')
+    if (item.decision && !moved) continue
+    const name = moved ? named(moved[1]) : 'sem entrega ainda'
+    groups.set(name, [...(groups.get(name) || []), short(item.text)])
+  }
+  const open = groups.get('sem entrega ainda')
+  groups.delete('sem entrega ainda')
+  if (open) groups.set('sem entrega ainda', open)
+  return [...groups]
 }
 
 export function paneLines(r, fronts, now, failure = null) {
   const lines = []
+  const section = (head, body) => { if (body.length) lines.push(head, ...body, '') }
   if (r) {
     lines.push(title(r), '')
     const usage = usageLine(r.usage)
     if (usage) lines.push(usage, '')
-    if (r.scope && r.scope.tasks_left) {
-      lines.push(`${r.scope.tasks_left === 1 ? 'Falta' : 'Faltam'} ${left(r.scope)}:`)
-      for (const cycle of r.scope.cycles) {
-        if (cycle.left.length) lines.push(`- ciclo ${cycleName(cycle.cycle)}: ${cycle.left.join(', ')}`)
-      }
-      lines.push('')
+    section('Rodando agora:', Object.entries(r.dispatched || {})
+      .map(([task, at]) => `- dev na ${taskName(task)}, há ${since(at, now)}`))
+    if (r.scope && r.scope.tasks_left) section(`Ciclos (faltam ${left(r.scope)}):`, cycleTable(r))
+    section('Feito neste ciclo:', (r.runs || []).map((run) => `- ${done(run)}`))
+    const steps = r.steps || []
+    const yours = steps.filter((step) => step.step === 'ask' || step.step === 'stop')
+    if (r.ready_for_gate) lines.push('Pronta para o gate.', '')
+    else {
+      section('A seguir:', [...(r.usage && r.usage.wait ? [`- ${waitText(r.usage.wait)}`] : []),
+                            ...steps.filter((step) => !yours.includes(step)).map((step) => `- ${said(step)}`)])
     }
-    lines.push(row(['Agente', 'Tarefa', 'Veredito', 'Tempo', 'Tokens']))
-    for (const run of r.runs || []) {
-      const verdict = run.agent === 'dev' ? run.verdict : `${run.verdict}${run.open ? ` (${run.open} abertos)` : ''}`
-      lines.push(row([run.agent, run.task || '-', run.waived ? `${verdict}, dispensado` : verdict, duration(run.seconds),
-                      run.tokens ? thousands(run.tokens) : '-']))
-    }
-    for (const [task, at] of Object.entries(r.dispatched || {})) {
-      lines.push(row(['dev', task, 'rodando', since(at, now), '-']))
-    }
-    if (r.ready_for_gate) lines.push('', 'Pronto para o gate.')
-    else if ((r.steps || []).length || (r.usage && r.usage.wait)) {
-      lines.push('', 'Depois:', ...(r.usage && r.usage.wait ? [`- ${waitText(r.usage.wait)}`] : []),
-                 ...(r.steps || []).map((step) => `- ${said(step)}`))
-    }
-    const items = waiting(r)
-    if (items.length) {
-      lines.push('', 'Decisões que esperam você (VALIDAR):')
-      for (const item of items) {
-        lines.push(`- ${item.id} ${item.text}`, ...(item.recommend ? [`  recomendo: ${item.recommend}`] : []))
-      }
-    }
-    const files = deliveryFiles(r)
-    if (files.length) {
-      lines.push('', 'Arquivos da entrega:')
-      for (const file of files) lines.push(`- ${file}`)
-    }
-    const earlier = ((r.metrics || {}).cycles || []).slice(0, -1)
-    if (earlier.length) {
-      lines.push('', 'Ciclos anteriores:')
-      for (const cycle of earlier) {
-        lines.push(`- ciclo ${cycle.cycle}: ${cycle.critical} Critical, ${cycle.important} Important, ${cycle.minor} ` +
-                   `Minor; ${plural(cycle.fix_rounds, 'rodada', 'rodadas')} de correção; ` +
-                   `${duration(cycle.seconds)} de agente` +
-                   (cycle.tokens ? `, ${thousands(cycle.tokens)} tokens` : ''))
-      }
-    }
+    const nexts = r.next || []
+    section('Esperando você:', [
+      ...yours.map((step) => `- ${said(step)}`),
+      ...waiting(r).flatMap((item) => [`- ${item.id} ${item.text}`, ...(item.recommend ? [`  recomendo: ${item.recommend}`] : [])]),
+      ...nexts.flatMap((front) => (front.validar || []).flatMap((item) => [
+        `- ${named(front.slug)}: ${item.id} ${item.text}`, ...(item.recommend ? [`  recomendo: ${item.recommend}`] : [])])),
+    ])
+    section('Próxima entrega:', nexts.map((front) => `- ${named(front.slug)}, ${(front.pending || []).length
+      ? 'em preparo' : 'pronta para começar quando esta chegar ao gate'}`))
+    section('Depois desta entrega:', later(r.deferred).flatMap(([name, texts]) => [`- ${name}`, ...texts.map((text) => `  · ${text}`)]))
+    section('Ciclos anteriores:', ((r.metrics || {}).cycles || []).slice(0, -1).map((cycle) =>
+      `- ciclo ${cycle.cycle}: ${found(cycle)}, ${plural(cycle.fix_rounds, 'rodada', 'rodadas')} de correção, ` +
+      `${duration(cycle.seconds)} de agentes`))
+    section('Arquivos da entrega:', deliveryFiles(r).map((file) => `- ${file}`))
   } else {
-    lines.push(failure ? `ledger.py falhou: ${failure}` : 'Nenhuma entrega aberta nesta worktree.')
+    lines.push(failure ? `ledger.py falhou: ${failure}` : 'Nenhuma entrega aberta nesta worktree.', '')
   }
-  if (fronts.length) {
-    lines.push('', 'Outras frentes:')
-    for (const front of fronts) {
-      const flying = Object.keys(front.report.dispatched || {}).length
-      lines.push(`- ${front.name}: ${title({ ...front.report, autonomous: false })}: ${flying} rodando, ` +
-                 (front.report.ready_for_gate ? 'pronto para o gate'
-                   : plural((front.report.steps || []).length, 'pendente', 'pendentes')))
-    }
-  }
+  section('Outras frentes:', fronts.map((front) => {
+    const flying = Object.keys(front.report.dispatched || {}).length
+    return `- ${front.name}: ${title({ ...front.report, autonomous: false })}: ${flying} rodando, ` +
+      (front.report.ready_for_gate ? 'pronto para o gate' : plural((front.report.steps || []).length, 'pendente', 'pendentes'))
+  }))
+  while (lines.length && lines[lines.length - 1] === '') lines.pop()
   return lines
 }
 

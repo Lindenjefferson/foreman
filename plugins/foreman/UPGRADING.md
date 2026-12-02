@@ -4,6 +4,21 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.20.0 — andamento em palavras, com a fila
+
+- **O painel `/andamento` fala a língua do dono** (melhoria; pedido do dono, que achou o painel técnico demais): saem a tabela Agente/Veredito/Tokens e as severidades em inglês. Entram:
+  - uma tabela dos ciclos do plano (Ciclo, Tarefas, Estado: "✓ feito", "● rodando T1 (1 de 6 feitas)", "não começou"), no formato que uma sessão de projeto já usava ao responder ao dono;
+  - "Feito neste ciclo" em frases ("dev terminou a T2", "revisão reprovou, com 2 problemas abertos");
+  - os ciclos anteriores em palavras ("1 problema importante e 2 menores").
+  Os vereditos viram verbos também na faixa ("dev de novo na limpeza (travou)").
+- **A fila no `/andamento`** (melhoria; mesmo pedido): o painel passa a mostrar o que antes só a sessão sabia dizer:
+  - "Esperando você" junta os VALIDAR (também os da próxima entrega) e as perguntas do manager;
+  - "Próxima entrega" mostra a que está em preparo;
+  - "Depois desta entrega" agrupa os itens adiados pela entrega para onde foram movidos (decisão "moved to <slug>: …"), com os sem destino em "sem entrega ainda", cada um numa linha.
+  Tudo vem do `ledger.py status --json`, que não muda; o que só a sessão sabe (uma pendência fora do ledger) entra quando ela a registra como `defer` ou VALIDAR. Número: perguntas do dono "lista a fila" ou "como está" à sessão (deve cair).
+
+**Ao atualizar:** nada muda.
+
 ## 1.19.0 — pausa que não esconde trabalho e limpeza pela revisão do Fable
 
 - **Entrega pausada que segue trabalhando por fora** (melhoria; um app do autor): a entrega ficou em `pause` por uma semana, enquanto a branch dela ganhou 21 commits sem `resume`, `claim` nem `add`; o `status` continuava a dizer "paused", e o relógio contou esses dias como pausa. Agora o `pause` grava o head da entrega, o `status` de uma entrega pausada diz quantos commits a branch ganhou desde então, sem registro, e manda retomar e registrá-los como `fix-N`; o `note` numa entrega pausada lembra o `resume`. Número: commits sem registro durante uma pausa (deve ir a zero).
