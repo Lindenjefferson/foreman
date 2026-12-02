@@ -4,7 +4,7 @@
 
 Hoje o `/andamento` mostra uma entrega: o ciclo, as tarefas, o que espera o dono, a próxima entrega e os itens adiados (`hooks/andamento.js`). O hub mostra projetos (`hub.py status`). Nenhuma das duas telas responde "onde está cada coisa, do pedido à produção". Depois da estação Produção e do radar, haverá três fontes separadas (`ledger.jsonl`, `.superpowers/production.jsonl` e a fila do radar), e o dono terá de perguntar ao manager para juntá-las.
 
-A ideia é a terceira peça que o dono escolheu do quadro da Omie: estações em fila, um quadrado por item e o caminho pontilhado que volta da produção para o radar. As outras duas são a [Produção](estacao-producao.md) e o [Radar](radar-de-triagem.md), nas branches `feat/estacao-producao` e `feat/radar-de-triagem`.
+A ideia é a terceira peça que o dono escolheu de um quadro de pipeline de produto: estações em fila, um quadrado por item e o caminho pontilhado que volta da produção para o radar. As outras duas são a [Produção](estacao-producao.md) e o [Radar](radar-de-triagem.md), nas branches `feat/estacao-producao` e `feat/radar-de-triagem`.
 
 **Meta.** Uma tela não move número de ciclo do ledger (rodadas, achados, horas), e a spec não finge que move. O sucesso é julgado por dois sinais:
 
@@ -39,7 +39,7 @@ A ideia é a terceira peça que o dono escolheu do quadro da Omie: estações em
 ## Abordagens
 
 - **A. No `/andamento`, por projeto** (escolhida pelo dono). O `status --json` ganha a chave `pipeline`, e o mod a desenha. Reaproveita a leitura que já existe e não toca prompt nenhum. Limite: mostra um projeto por vez.
-- **B. No hub, entre projetos.** Uma matriz de projetos por estações, a mais parecida com a Omie. Custa caro: o hub roda `hub.py status` a cada turno e o modelo o reescreve, então a matriz gasta tokens em todo turno. Além disso, o hub só resume projeto que tem ledger, e não leria radar nem produção sem uma leitura nova dentro de cada projeto.
+- **B. No hub, entre projetos.** Uma matriz de projetos por estações, a mais parecida com o quadro de referência. Custa caro: o hub roda `hub.py status` a cada turno e o modelo o reescreve, então a matriz gasta tokens em todo turno. Além disso, o hub só resume projeto que tem ledger, e não leria radar nem produção sem uma leitura nova dentro de cada projeto.
 - **C. As duas.** A, mais uma palavra por projeto no hub (a estação da entrega). Fica em espera até o quadro provar uso em duas entregas.
 
 ## Desenho
@@ -146,7 +146,7 @@ Se o radar mudar os nomes, só o adaptador muda.
 O dono seguiu a recomendação em todas, para manter o fluxo redondo e evitar casos de canto (decisão do dono). Cada item abaixo vale como decidido.
 
 1. **Onde o quadro mora?** Recomendo a A (no `/andamento`, por projeto), com o hub em espera até duas entregas de uso.
-2. **A unidade muda por estação (pedido, entrega, tarefa, versão), ou é sempre a entrega, como na Omie?** Recomendo a mista. Num projeto só, "entrega" daria quase sempre um quadrado por estação.
+2. **A unidade muda por estação (pedido, entrega, tarefa, versão), ou é sempre a entrega, como no quadro de referência?** Recomendo a mista. Num projeto só, "entrega" daria quase sempre um quadrado por estação.
 3. **O item sai do Gate pela tag `v<versão>`, sem comando novo para o merge?** Recomendo sim. Registrar o merge seria mais uma etapa.
 4. **O ◆ do ✋ 1 pode ser a aproximação descrita?** Recomendo sim. A alternativa é gravar o ✋ 1 no ledger, o que muda o fluxo.
 5. **A seção "Próxima entrega" sai do painel?** Recomendo sim.
