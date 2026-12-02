@@ -75,7 +75,8 @@ its worktree's current HEAD (null with no worktree or folder): resume prints "- 
 commit the dev's brief names, since a wip commit moves the work past the origin. pause is refused when it is already
 paused or a claimed worktree has uncommitted work (commit it there as "wip: <task> ..."), and until resume status asks
 for it, so the gate waits; the claims stay held, as each task continues from its wip commit. Every pause also shows in
-notes as "paused: <text>", in ledger order, after resume too.
+notes as "paused: <text>", in ledger order, after resume too. pause records the delivery head; while paused, status
+counts the commits on the delivery branch after it, none of them recorded, and note reminds to resume.
 
 Full and interface qa runs
 --------------------------
@@ -1757,6 +1758,17 @@ def paused(entries):
     return state
 
 
+def since_pause(entries, ledger):
+    """Commits on the delivery branch after the head the latest pause recorded (0 for a pause with none, older ledgers)."""
+    mark = next((entry.get("head") for entry in reversed(entries) if entry["type"] == "pause"), None)
+    head = delivery_head(entries, ledger) if mark else None
+    if not head or head == mark:
+        return 0
+    result = subprocess.run(["git", "rev-list", "--count", f"{mark}..{head}"], capture_output=True, text=True,
+                            cwd=os.path.dirname(os.path.abspath(ledger)))
+    return int(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip().isdigit() else 0
+
+
 def uncommitted(held):
     found = []
     for task, entry in held.items():
@@ -1778,7 +1790,7 @@ def pause(args):
     dirty = uncommitted(claims(entries))
     if dirty:
         sys.exit("\n".join(dirty))
-    write(args.ledger, {"type": "pause", "text": args.text})
+    write(args.ledger, {"type": "pause", "text": args.text, "head": delivery_head(entries, args.ledger)})
     print(f"paused: {args.text}")
 
 
@@ -1819,6 +1831,8 @@ def note(args):
         entry["recommend"] = args.recommend
     write(args.ledger, entry)
     print("noted (VALIDAR)" if entry.get("validar") else "noted")
+    if paused(read(args.ledger)):
+        print("the delivery is paused: if work restarted, resume first, so the clock and the runs record it")
 
 
 def blocked(item):
@@ -2233,6 +2247,8 @@ def defer(args):
 def resolve(args):
     entries = read(args.ledger)
     if args.id not in {item["id"] for item in deferred(entries)}:
+        if args.id in {item["id"] for item in validar(entries)}:
+            sys.exit(f"{args.id} is a VALIDAR item: validate --id {args.id} records the user's decision")
         sys.exit(f"no deferred item {args.id}")
     write(args.ledger, {"type": "resolve", "id": args.id, "decision": args.decision})
     print(f"{args.id} resolved")
@@ -2440,8 +2456,12 @@ def status(args):
         for path, prepared in queued(args.ledger) if prepared]
     pause_state = paused(entries)
     if pause_state:
+        unrecorded = since_pause(entries, args.ledger)
         pending.insert(0, f"delivery paused since {pause_state['at']}: {pause_state['text']} "
-                          "(resume when work restarts)")
+                          "(resume when work restarts)"
+                       + (f"; {unrecorded} commit{'s' if unrecorded > 1 else ''} on the delivery branch since the "
+                          "pause, none recorded: resume and record them (claim and add a fix-N per change) for the "
+                          "reviewer to read, as the clock counts them as paused" if unrecorded else ""))
         steps.insert(0, {"step": "resume", **pause_state})
     windows, unreadable = usage_windows(args.ledger)
     usage = usage_advice(windows, usage_settings(usage_files(args.ledger)[1]), usage_margins(entries))

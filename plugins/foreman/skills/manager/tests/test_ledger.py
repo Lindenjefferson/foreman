@@ -333,6 +333,9 @@ check("validate with an empty decision is refused",
       and status(AUTO)["validar"][0]["decision"] is None)
 check("validate of an unknown id is refused",
       run("validate", "--id", "V9", "--decision", "x", ledger=AUTO).returncode != 0)
+r = run("resolve", "--id", "V1", "--decision", "x", ledger=AUTO)
+check("resolve of a VALIDAR id is refused and names validate, which answers it",
+      r.returncode != 0 and "validate --id V1" in r.stderr and status(AUTO)["validar"][0]["decision"] is None, r.stderr)
 r = run("note", "--text", "deploy the approved release", "--blocked", "npm run deploy", ledger=AUTO)
 blocked = status(AUTO)["validar"][-1]
 check("note --blocked records an approved action the permission mode refused as a VALIDAR item with its exact "
@@ -1023,6 +1026,15 @@ check("while paused, paused is {text, at} in the JSON",
       sorted(state["paused"]) == ["at", "text"] and state["paused"]["text"] == "waiting for the user", state["paused"])
 check("while paused, status --check exits 1", run("status", "--check", ledger=PAUSE).returncode == 1)
 check("the claim stays held through the pause", state["in_flight"] == ["P1"], state["in_flight"])
+subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "work done while paused"], cwd=repo, check=True,
+               capture_output=True)
+state = status(PAUSE)
+check("a commit on the delivery branch during the pause shows in the paused line, asking to resume and record it",
+      "1 commit on the delivery branch since the pause, none recorded" in state["pending"][0]
+      and "resume" in state["pending"][0] and sorted(state["paused"]) == ["at", "text"], state["pending"])
+r = run("note", "--text", "did a fix", ledger=PAUSE)
+check("a note while paused is written and reminds to resume when work restarted",
+      r.returncode == 0 and "noted" in r.stdout and "paused" in r.stdout and "resume" in r.stdout, r.stdout)
 r = run("resume", ledger=PAUSE)
 tip = git(pause_tree, "rev-parse", "HEAD")
 check("resume prints resumed and one line per claim in flight, with its worktree and the tip to continue from",
@@ -1032,7 +1044,7 @@ state = status(PAUSE)
 check("status --json gives each claim's tip (the worktree HEAD after the wip commit) and keeps the origin",
       state["claims"][0]["tip"] == tip and state["claims"][0]["origin"] == origin, state["claims"])
 check("the pause text stays in the notes after resume, in ledger order, as paused: <text>",
-      state["notes"] == ["paused: waiting for the user"]
+      state["notes"] == ["paused: waiting for the user", "did a fix"]
       and "note: paused: waiting for the user" in run("status", ledger=PAUSE).stdout, state["notes"])
 check("after resume, paused is null and the claim is still in flight",
       state["paused"] is None and state["in_flight"] == ["P1"]
