@@ -45,6 +45,7 @@ Cada componente tem **uma** fonte de verdade, o próprio arquivo. Os outros docu
 | Ideias (não triadas, backlog, em espera, recusadas) | [`docs/roadmap.md`](docs/roadmap.md) |
 | Histórico das versões, com as notas de atualização (vai com a versão instalada) | [`plugins/foreman/UPGRADING.md`](plugins/foreman/UPGRADING.md), aplicadas pela skill [`atualizar`](plugins/foreman/skills/atualizar/SKILL.md) |
 | Apresentação, começo rápido, componentes em uma linha | [`README.md`](README.md) |
+| Diagramas do README (fluxo da entrega e arquitetura): a fonte Archify e o SVG exportado do visualizador | [`docs/diagramas/`](docs/diagramas/), refeitos no mesmo PR que muda o que eles mostram |
 | Caminho mínimo para contribuir (clone, hook, testes, PR, quando a versão sobe) | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | Uma entrega passo a passo, para quem chega ao repositório | [`docs/como-e-uma-entrega.md`](docs/como-e-uma-entrega.md) |
 | Manifesto e marketplace | [`plugins/foreman/.claude-plugin/plugin.json`](plugins/foreman/.claude-plugin/plugin.json), [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) |
