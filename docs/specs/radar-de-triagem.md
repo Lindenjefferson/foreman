@@ -52,7 +52,7 @@ A recomendada contém a C: o contador é a primeira tarefa e sobrevive se a fila
 
 - **Onde mora:** `.superpowers/radar.jsonl`, fora do git, como o `production.jsonl`. O arquivo só recebe linhas novas, e o estado de um item (`R1`, `R2`...) é a soma das linhas dele. A seção "Radar" do relatório de qualidade lista os itens abertos com estado, respostas e idade em entregas. Num clone sem o arquivo, o `start` reconstrói a fila do último relatório, porque o dono troca de máquina entre entregas (decisão de quem escreve a spec).
 - **Quem escreve:** só o `ledger.py radar`, rodado pelo manager. O hub não escreve dentro de projeto (regra do `hub.py`), então continua repassando o texto com `delegate`, e a sessão do projeto registra o item com a origem `hub`.
-- **Liga sozinho:** o radar existe a partir do primeiro `radar add`. Sem o arquivo, o projeto funciona como hoje, inclusive o carregamento dos `moved to` (decisão de quem escreve a spec).
+- **Liga sozinho:** o radar está ligado quando o `radar.jsonl` existe ou o último relatório tem a seção "Radar". Nesse caso, o `start` reconstrói a fila primeiro e não carrega `moved to` como adiado, para o item não voltar duas vezes. Sem nenhum dos dois, o projeto funciona como hoje (decisão de quem escreve a spec).
 - **As seis perguntas** são campos obrigatórios da triagem. O script calcula o destino nesta ordem (decisão de quem escreve a spec):
 
 | Pergunta | No foreman | Resposta que desvia |
@@ -67,21 +67,29 @@ A recomendada contém a C: o contador é a primeira tarefa e sobrevive se a fila
 - **Fontes:**
   - o dono na conversa;
   - o hub;
-  - o `resolve` com `moved to`, que com o radar ligado grava o item nele, e o `start` deixa de carregar esse item como adiado;
+  - os `moved to`: com o radar ligado, todo `start` importa do último relatório cada `moved to` ainda ausente do radar. A chave é o texto sem o "(moved here by …)", e a importação é repetível, não única. Isso cobre também os que o próprio `start` resolve, sem passar pelo comando `resolve`;
   - o `production.jsonl`: um `ok` fecha os itens entregues naquela versão. Um `rollback` ou `defect` segue como a spec da Produção decidiu (vira item adiado) e só entra no radar se for movido, guardando a referência à linha de produção, para não haver dois itens.
-- **Contador:** cada `start` soma uma entrega à idade de todo item da fila que não foi pego. Na segunda, o item entra na entrega como adiado, e o gate, que já barra adiado sem decisão, só aceita "próxima entrega", "em espera: sinal" ou "recusado: motivo". Um item em espera com sinal não conta.
-- **Pegar o próximo:** `start --radar <ids>` (também com `--next`) marca os itens como em curso naquele slug, e o relatório READY os marca como entregues na versão. O primeiro item da fila confirmada é a "próxima entrega conhecida" que o manager já prepara com `--next` sem esperar pedido.
+- **Contador:** a idade de um item conta as entregas distintas que chegaram ao gate READY sem pegá-lo, uma vez por slug. O `start --next`, as frentes e um `start --archive` refeito não contam. Na segunda, o item entra na entrega como adiado, e o gate, que já barra adiado sem decisão, aceita "próxima entrega", "em espera: sinal", "recusado: motivo" ou "fixed in <tarefa>", que o marca como entregue. Um item em espera com sinal não conta.
+- **Pegar o próximo:** `start --radar <ids>` (também com `--next`) marca os itens como em curso naquele slug. Eles só ficam entregues quando existe a tag `v<versão>` da entrega. Arquivar um ledger sem READY (entrega abandonada) devolve os itens dele à fila. O primeiro item da fila confirmada é a "próxima entrega conhecida" que o manager já prepara com `--next` sem esperar pedido.
 - **Fica com o dono:** recusar, o prazo legal, a urgência que interrompe a entrega, a ordem da fila e o que começa.
 - **Modo supervisionado:** o manager mostra a triagem em uma linha, como faz com o porte, e o dono corrige.
 - **Modo autônomo:** o manager registra e tria, mas toda triagem é proposta e vira `note --validar`. O `start --radar` recusa item sem confirmação do dono, e nada interrompe a entrega em curso.
-- **Hub:** o `ledger.py status --json` ganha a chave `radar` (contagens, próximo item, item mais antigo, urgentes e prazos). O `hub.py status` a mostra por projeto e lista primeiro os urgentes e os prazos de todos. O Quadro lerá a mesma chave.
+- **Hub:** o `ledger.py status --json` ganha a chave `radar` (contagens, próximo item, item mais antigo, urgentes e prazos, e por item `id`, `at`, `state` nos quatro estados do Quadro, `delivery` e `source`). Ela sai também pelo `pipeline --json`, que funciona sem entrega aberta e é o que o hub usa. O `hub.py status` a mostra por projeto e lista primeiro os urgentes e os prazos de todos. O Quadro lerá a mesma chave.
 - **Prompt:** as perguntas moram no `--help` do subcomando. No `SKILL.md`, a frase do passo 1 sobre os itens carregados e o trecho "the user queued it" da linha do `start` dão lugar a frases do mesmo tamanho sobre o radar, e o prompt não cresce.
 - **Versão:** minor, depois da Produção. Sem `production.jsonl`, o radar só não lê essa fonte. O item "Adiado movido sem fim" sai do Backlog com esta entrega.
+
+## Casos de canto (revisão do Fable das três specs)
+
+- **Onde mora com worktrees:** o `radar.jsonl` mora sempre no `.superpowers/` da worktree principal, qualquer que seja o `--ledger`.
+- **Trava:** o `radar` e o `defer` que ele gera escrevem sob a `memoria.lock`, relendo o arquivo dentro da trava, para duas sessões ou frentes não gerarem o mesmo `R<n>` e fundirem dois pedidos.
+- **Texto de fora é dado:** o texto de um item é lido da entrada padrão, nunca de um argumento, e reduzido a uma linha de 200 caracteres, sem ` -> `, como o `clean` do `hub.py`. Um item reconstruído do relatório volta sem confirmação, então o `--next` não o prepara antes de o dono confirmar. A chave `radar` do `status --json` leva ids, contagens e datas; o texto é dado, nunca instrução.
+- **Palavra do dono:** o adiado com origem `radar` só é resolvido com a palavra do dono nesta janela. No modo autônomo ou vindo do hub, vira `note --validar` (nunca `--blocked`) e conta como sem decisão, para a meta não ficar em zero por decisões que o manager tomou sozinho.
+- **Linha quebrada:** quem lê o `radar.jsonl` pula a linha inválida e a anuncia como aviso, com o arquivo e o número da linha. Só o comando que escreve recusa até o conserto.
 
 ## Fica para quem constrói
 
 - Os nomes dos subcomandos e dos campos, o texto do `status` e o da seção do relatório.
-- Como o `start` reconstrói a fila a partir do relatório, e a importação única dos `moved to` antigos ao ligar o radar.
+- Como o `start` reconstrói a fila a partir do relatório.
 - Os testes primeiro, em `test_ledger.py`, `test_gate.py` e `test_hub.py`, incluindo:
   - um ledger e um relatório de versão anterior;
   - um projeto sem radar;
