@@ -4,6 +4,17 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.18.1 — limpeza pela revisão do Fable
+
+Revisão do Fable contra a nota de boas práticas do dono e contra o que o plugin não usa. Não achou código morto: todas as 522 definições têm referência, e os ledgers reais usam todos os subcomandos.
+
+- **Gatilho repetido nos `references/`** (melhoria): a linha "Read when…" do topo de `autonomous.md`, `parallel.md`, `pause.md`, `screens.md`, `security.md` e `sessions.md` repetia o gatilho que o `SKILL.md` do manager já dá na linha que aponta para cada um. Saiu dos seis; a releitura do `parallel.md` depois de uma compactação continua no `SKILL.md`.
+- **Frase repetida no `dev`** (melhoria): "nenhum tratamento para um caso que nenhum chamador produz" estava no escopo e no passo Refactor do `agents/dev.md`. Ficou só no Refactor, com a ressalva do que os checklists exigem.
+- **Diagrama de arquitetura do repositório** (defeito): `docs/arquitetura.md` e `docs/diagramas/` estavam fora do mapa do `CLAUDE.md` e não mostravam nada da 1.17 nem da 1.18. Saíram (decisão do dono); o README aponta para "Como as peças se encaixam", no `CLAUDE.md`. O `docs/arquitetura.md` que o gate exige dos projetos não muda.
+- Ficaram, com o motivo: `start --plan`, que grava o plano sem marcá-lo como aprovado (o `plan --path` marca), e não faz o mesmo que ele; `gate.py --cmd`, `FOREMAN_MEMORIA_*` e `CLAUDE_FOREMAN_HOME`, que servem aos testes; `approve --revoke`, o único jeito de desfazer a aprovação permanente.
+
+**Ao atualizar:** nada muda.
+
 ## 1.18.0 — boas práticas do dono
 
 Pela nota de boas práticas do dono, conferida contra os ledgers dos projetos (decisão do dono: entram mesmo sem um caso nos ledgers).
