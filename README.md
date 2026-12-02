@@ -18,12 +18,9 @@ As premissas que regem o plugin e as regras para mudá-lo estão no [`CLAUDE.md`
 
 O registro do que cada agente fez (o *ledger*) e os relatórios ficam em `.superpowers/`, fora do git, a pasta de trabalho que o plugin divide com o [`superpowers`](https://github.com/obra/superpowers). Os termos que aparecem daqui em diante (slug, ledger, VALIDAR, gate, modo autônomo) estão no [vocabulário](#vocabulário).
 
-```
-tamanho → (spec) → plano ✋ → ciclos: dev por tarefa (as independentes em paralelo)
-        → reviewer ‖ qa → correção 1× ↺ → limpeza → gate.py → merge/push ✋
-```
+![Uma entrega, do pedido ao merge](docs/diagramas/fluxo-da-entrega.svg)
 
-✋ espera a sua aprovação; ‖ rodam ao mesmo tempo; ↺ volta ao `dev` uma vez, para corrigir o que o reviewer e o qa acharam.
+✋ espera a sua aprovação; ‖ rodam ao mesmo tempo; a correção é uma rodada do `dev` sobre o que o reviewer e o qa acharam.
 
 1. O `manager` classifica o pedido (pequeno, padrão, grande); isso decide quantas etapas rodam. O pequeno (até três arquivos, mudança óbvia) vai direto a uma tarefa, sem plano escrito, e só para no ✋ 2.
 2. Nos pedidos grandes há uma spec; nos padrões e grandes, um plano revisado pelo `reviewer` que você aprova (✋ 1).
@@ -78,6 +75,8 @@ Os scripts leem algumas seções do `CLAUDE.md` do projeto pelo título, em port
 Noutro computador, num projeto que já usa o plugin: clone, instale o plugin e peça o kickoff, que prepara a máquina pelo `CLAUDE.md` do projeto.
 
 ## Componentes
+
+![Arquitetura do plugin](docs/diagramas/arquitetura.svg)
 
 | Componente | Função |
 |---|---|
