@@ -72,7 +72,7 @@ A ideia é a terceira peça que o dono escolheu do quadro da Omie: estações em
    - sem `scope`, usa `tasks` e `dispatched`.
 4. **Gate** (a entrega). Vem de `ready_for_gate` e de `gates[]` (`verdict`, `failed`):
    - ainda não rodou: □; último `NOT_READY`: ✗, com as checagens; `READY`: ◆ "espera seu merge (✋ 2)";
-   - o ledger não registra o merge, então o item sai daqui quando existe a tag `v<versão>` ou quando o ledger é arquivado (decisão de quem escreve a spec).
+   - o ledger não registra o merge, então o item sai daqui quando uma tag `v*` contém o head da entrega, ou quando o ledger é arquivado. Comparar só o número da versão faria um NOT_READY sumir antes do aumento de versão, porque a versão anterior já tem tag (decisão de quem escreve a spec, ajustada pela revisão do Fable).
 5. **Produção** (versões). Lê o `.superpowers/production.jsonl` (`{version, result, text, origin, at}`, com `covered_by`) e as tags sem resultado, com o mesmo leitor do `production`:
    - `ok`: ■; `rollback` e `defect`: ✗; sem registro: □;
    - mostra as cinco últimas versões.
@@ -101,6 +101,8 @@ O quadro fica logo abaixo do título e da linha de uso. A seção "Próxima entr
 - `delivery`: o slug alvo, quando aceito;
 - `source`: `production:<versão>`, quando o pedido voltou da produção.
 
+A spec do radar já entrega esses campos na chave `radar` do `status --json` e do `pipeline --json`.
+
 A [spec do radar](radar-de-triagem.md) usa sete estados. O adaptador os traduz assim (decisão de quem escreve a spec):
 
 - "não triado" vira `triage`;
@@ -110,7 +112,7 @@ A [spec do radar](radar-de-triagem.md) usa sete estados. O adaptador os traduz a
 
 Se o radar mudar os nomes, só o adaptador muda.
 
-**Dependência da Produção.** A spec da Produção diz que a linha do `production.jsonl` guarda o item que gerou, sem nomear o campo. Aqui ele se chama `item`. Quem constrói alinha com o que for implementado.
+**Dependência da Produção.** O vínculo entre um resultado e o item que ele gerou é a linha `{type: link, ref: P<n>, slug, item}` do `production.jsonl` (spec da Produção). A linha "↩" lê o `slug` e o `item` dela, porque o id `D<n>` sozinho recomeça a cada entrega arquivada.
 
 **Sem os arquivos.**
 
