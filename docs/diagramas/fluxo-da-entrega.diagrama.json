@@ -498,6 +498,9 @@
       "provider": "github",
       "link_mode": "local-only",
       "revision": "aeb01ad670d163fe2b5eb73e9d9ece649a8015b7"
+    },
+    "legend": {
+      "mode": "hidden"
     }
   },
   "lanes": [
@@ -751,14 +754,20 @@
       "id": "e1",
       "from": "pedido",
       "to": "tamanho",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "route": "straight"
     },
     {
       "id": "e2",
       "from": "tamanho",
       "to": "plano",
       "label": "padrão ou grande",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "route": "straight"
     },
     {
       "id": "e3",
@@ -833,7 +842,10 @@
       "to": "dev",
       "label": "pequeno: 1 tarefa",
       "variant": "dashed",
-      "role": "branch"
+      "role": "branch",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "route": "bottom-channel"
     },
     {
       "id": "e13",

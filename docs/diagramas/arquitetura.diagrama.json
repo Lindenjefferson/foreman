@@ -504,89 +504,29 @@
     {
       "id": "owner",
       "type": "external",
-      "label": "Dono",
+      "label": "Você (dono)",
       "sublabel": "pedido e decisões",
-      "pos": [
-        40,
-        330
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/skills/manager/SKILL.md",
           "line": 10,
           "end_line": 10
         }
-      ]
-    },
-    {
-      "id": "bashguard",
-      "type": "security",
-      "label": "bash-guard.py",
-      "sublabel": "PreToolUse Bash",
+      ],
       "pos": [
         40,
-        170
+        60
       ],
       "size": [
-        140,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/hooks/hooks.json",
-          "line": 7,
-          "end_line": 18
-        },
-        {
-          "path": "plugins/foreman/hooks/bash-guard.py",
-          "line": 2,
-          "end_line": 7
-        }
-      ]
-    },
-    {
-      "id": "sessionstart",
-      "type": "backend",
-      "label": "session-start.py",
-      "sublabel": "SessionStart",
-      "pos": [
-        330,
-        40
-      ],
-      "size": [
-        150,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/hooks/hooks.json",
-          "line": 19,
-          "end_line": 30
-        },
-        {
-          "path": "plugins/foreman/hooks/session-start.py",
-          "line": 2,
-          "end_line": 7
-        }
+        130,
+        56
       ]
     },
     {
       "id": "manager",
       "type": "backend",
       "label": "manager",
-      "sublabel": "skill que orquestra",
-      "pos": [
-        330,
-        140
-      ],
-      "size": [
-        150,
-        320
-      ],
+      "sublabel": "sessão que orquestra",
       "sources": [
         {
           "path": "plugins/foreman/skills/manager/SKILL.md",
@@ -594,105 +534,13 @@
           "end_line": 10
         }
       ],
-      "tag": "sessão principal"
-    },
-    {
-      "id": "ledgerpy",
-      "type": "backend",
-      "label": "ledger.py",
-      "sublabel": "ciclos e pendências",
       "pos": [
-        330,
-        520
+        300,
+        60
       ],
       "size": [
         150,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/skills/manager/ledger.py",
-          "line": 2,
-          "end_line": 12
-        },
-        {
-          "path": "plugins/foreman/skills/manager/SKILL.md",
-          "line": 14,
-          "end_line": 16
-        }
-      ]
-    },
-    {
-      "id": "ledgerjsonl",
-      "type": "database",
-      "label": "ledger.jsonl",
-      "sublabel": ".superpowers/ (fora do git)",
-      "pos": [
-        40,
-        520
-      ],
-      "size": [
-        140,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/skills/manager/SKILL.md",
-          "line": 15,
-          "end_line": 15
-        }
-      ]
-    },
-    {
-      "id": "andamento",
-      "type": "frontend",
-      "label": "andamento.js",
-      "sublabel": "mod: linha e /andamento",
-      "pos": [
-        330,
-        650
-      ],
-      "size": [
-        150,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/hooks/andamento.js",
-          "line": 1,
-          "end_line": 8
-        },
-        {
-          "path": "plugins/foreman/hooks/hooks.json",
-          "line": 3,
-          "end_line": 5
-        }
-      ]
-    },
-    {
-      "id": "gate",
-      "type": "security",
-      "label": "gate.py",
-      "sublabel": "READY ou NOT READY",
-      "pos": [
-        40,
-        410
-      ],
-      "size": [
-        140,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/skills/manager/gate.py",
-          "line": 2,
-          "end_line": 6
-        },
-        {
-          "path": "plugins/foreman/skills/manager/SKILL.md",
-          "line": 76,
-          "end_line": 76
-        }
+        300
       ]
     },
     {
@@ -700,14 +548,6 @@
       "type": "backend",
       "label": "discovery",
       "sublabel": "fontes brutas → achados",
-      "pos": [
-        640,
-        40
-      ],
-      "size": [
-        150,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/agents/discovery.md",
@@ -719,6 +559,14 @@
           "line": 45,
           "end_line": 45
         }
+      ],
+      "pos": [
+        580,
+        60
+      ],
+      "size": [
+        160,
+        56
       ]
     },
     {
@@ -726,14 +574,6 @@
       "type": "backend",
       "label": "dev",
       "sublabel": "uma tarefa, teste primeiro",
-      "pos": [
-        640,
-        170
-      ],
-      "size": [
-        150,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/agents/dev.md",
@@ -745,6 +585,14 @@
           "line": 64,
           "end_line": 64
         }
+      ],
+      "pos": [
+        580,
+        130
+      ],
+      "size": [
+        160,
+        56
       ]
     },
     {
@@ -752,14 +600,6 @@
       "type": "backend",
       "label": "reviewer",
       "sublabel": "lê o diff, só leitura",
-      "pos": [
-        640,
-        300
-      ],
-      "size": [
-        150,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/agents/reviewer.md",
@@ -771,6 +611,14 @@
           "line": 70,
           "end_line": 70
         }
+      ],
+      "pos": [
+        580,
+        200
+      ],
+      "size": [
+        160,
+        56
       ]
     },
     {
@@ -778,14 +626,6 @@
       "type": "backend",
       "label": "qa",
       "sublabel": "suíte e critérios",
-      "pos": [
-        640,
-        430
-      ],
-      "size": [
-        150,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/agents/qa.md",
@@ -797,6 +637,14 @@
           "line": 70,
           "end_line": 70
         }
+      ],
+      "pos": [
+        580,
+        270
+      ],
+      "size": [
+        160,
+        56
       ]
     },
     {
@@ -804,14 +652,6 @@
       "type": "backend",
       "label": "newcomer",
       "sublabel": "lê como quem chega",
-      "pos": [
-        640,
-        560
-      ],
-      "size": [
-        150,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/agents/newcomer.md",
@@ -823,32 +663,14 @@
           "line": 75,
           "end_line": 75
         }
-      ]
-    },
-    {
-      "id": "kickoff",
-      "type": "backend",
-      "label": "kickoff",
-      "sublabel": "prepara o projeto",
+      ],
       "pos": [
-        930,
-        40
+        580,
+        340
       ],
       "size": [
-        150,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/skills/kickoff/SKILL.md",
-          "line": 2,
-          "end_line": 3
-        },
-        {
-          "path": "plugins/foreman/skills/kickoff/SKILL.md",
-          "line": 12,
-          "end_line": 18
-        }
+        160,
+        56
       ]
     },
     {
@@ -856,14 +678,6 @@
       "type": "database",
       "label": "Repositório do projeto",
       "sublabel": "branch, CLAUDE.md, docs",
-      "pos": [
-        930,
-        170
-      ],
-      "size": [
-        160,
-        64
-      ],
       "sources": [
         {
           "path": "plugins/foreman/skills/manager/SKILL.md",
@@ -875,68 +689,177 @@
           "line": 13,
           "end_line": 13
         }
+      ],
+      "pos": [
+        820,
+        130
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "kickoff",
+      "type": "backend",
+      "label": "kickoff",
+      "sublabel": "prepara o projeto",
+      "sources": [
+        {
+          "path": "plugins/foreman/skills/kickoff/SKILL.md",
+          "line": 2,
+          "end_line": 3
+        },
+        {
+          "path": "plugins/foreman/skills/kickoff/SKILL.md",
+          "line": 12,
+          "end_line": 18
+        }
+      ],
+      "pos": [
+        820,
+        30
+      ],
+      "size": [
+        150,
+        56
       ]
     },
     {
       "id": "precommit",
       "type": "security",
-      "label": "pre-commit-secret-scan.py",
-      "sublabel": "hook git pre-commit",
-      "pos": [
-        930,
-        300
-      ],
-      "size": [
-        160,
-        64
-      ],
+      "label": "pre-commit",
+      "sublabel": "segredo e dado pessoal",
       "sources": [
         {
           "path": "plugins/foreman/hooks/pre-commit-secret-scan.py",
           "line": 2,
           "end_line": 12
         }
+      ],
+      "pos": [
+        820,
+        230
+      ],
+      "size": [
+        150,
+        56
       ]
     },
     {
-      "id": "hub",
+      "id": "ledgerpy",
       "type": "backend",
-      "label": "hub",
-      "sublabel": "skill, hub.py, hub.json",
-      "pos": [
-        40,
-        40
-      ],
-      "size": [
-        140,
-        64
-      ],
+      "label": "ledger.py",
+      "sublabel": "grava ledger.jsonl",
       "sources": [
         {
-          "path": "plugins/foreman/skills/hub/SKILL.md",
-          "line": 8,
+          "path": "plugins/foreman/skills/manager/ledger.py",
+          "line": 2,
+          "end_line": 12
+        },
+        {
+          "path": "plugins/foreman/skills/manager/SKILL.md",
+          "line": 14,
+          "end_line": 16
+        },
+        {
+          "path": "plugins/foreman/skills/manager/SKILL.md",
+          "line": 15,
+          "end_line": 15
+        }
+      ],
+      "pos": [
+        300,
+        440
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "gate",
+      "type": "security",
+      "label": "gate.py",
+      "sublabel": "READY ou NOT READY",
+      "sources": [
+        {
+          "path": "plugins/foreman/skills/manager/gate.py",
+          "line": 2,
+          "end_line": 6
+        },
+        {
+          "path": "plugins/foreman/skills/manager/SKILL.md",
+          "line": 76,
+          "end_line": 76
+        }
+      ],
+      "pos": [
+        40,
+        440
+      ],
+      "size": [
+        130,
+        56
+      ]
+    },
+    {
+      "id": "andamento",
+      "type": "frontend",
+      "label": "andamento.js",
+      "sublabel": "mod: linha e /andamento",
+      "sources": [
+        {
+          "path": "plugins/foreman/hooks/andamento.js",
+          "line": 1,
           "end_line": 8
         },
         {
-          "path": "plugins/foreman/skills/hub/hub.py",
-          "line": 2,
-          "end_line": 3
+          "path": "plugins/foreman/hooks/hooks.json",
+          "line": 3,
+          "end_line": 5
         }
+      ],
+      "pos": [
+        580,
+        440
+      ],
+      "size": [
+        160,
+        56
+      ]
+    },
+    {
+      "id": "bashguard",
+      "type": "security",
+      "label": "bash-guard.py",
+      "sublabel": "PreToolUse Bash",
+      "sources": [
+        {
+          "path": "plugins/foreman/hooks/hooks.json",
+          "line": 7,
+          "end_line": 18
+        },
+        {
+          "path": "plugins/foreman/hooks/bash-guard.py",
+          "line": 2,
+          "end_line": 7
+        }
+      ],
+      "pos": [
+        40,
+        160
+      ],
+      "size": [
+        130,
+        56
       ]
     },
     {
       "id": "stopguard",
       "type": "security",
       "label": "stop-guard.py",
-      "sublabel": "Stop: fim da vez",
-      "pos": [
-        40,
-        250
-      ],
-      "size": [
-        140,
-        64
-      ],
+      "sublabel": "tarefa pronta não espera",
       "sources": [
         {
           "path": "plugins/foreman/hooks/hooks.json",
@@ -948,32 +871,14 @@
           "line": 2,
           "end_line": 6
         }
-      ]
-    },
-    {
-      "id": "memoria",
-      "type": "database",
-      "label": "memoria.json",
-      "sublabel": "reservas da máquina",
+      ],
       "pos": [
-        640,
-        690
+        40,
+        260
       ],
       "size": [
-        150,
-        64
-      ],
-      "sources": [
-        {
-          "path": "plugins/foreman/skills/manager/memoria.py",
-          "line": 1,
-          "end_line": 8
-        },
-        {
-          "path": "plugins/foreman/skills/manager/ledger.py",
-          "line": 414,
-          "end_line": 414
-        }
+        130,
+        56
       ]
     }
   ],
@@ -1045,25 +950,17 @@
       "label": "start · claim · add"
     },
     {
-      "id": "ledgerpy-ledgerjsonl",
-      "from": "ledgerpy",
-      "to": "ledgerjsonl",
-      "label": "grava"
+      "id": "manager-gate",
+      "from": "manager",
+      "to": "gate",
+      "label": "antes do merge",
+      "variant": "security"
     },
     {
-      "id": "sessionstart-manager",
-      "from": "sessionstart",
-      "to": "manager",
-      "label": "status após compactar"
-    },
-    {
-      "id": "bashguard-manager",
-      "from": "bashguard",
-      "to": "manager",
-      "label": "nega ou pergunta",
-      "variant": "security",
-      "fromSide": "right",
-      "toSide": "left"
+      "id": "gate-ledgerpy",
+      "from": "gate",
+      "to": "ledgerpy",
+      "label": "lê pendências"
     },
     {
       "id": "andamento-ledgerpy",
@@ -1072,46 +969,18 @@
       "label": "status --json"
     },
     {
-      "id": "gate-ledgerjsonl",
-      "from": "gate",
-      "to": "ledgerjsonl",
-      "label": "lê pendências"
-    },
-    {
-      "id": "manager-gate",
-      "from": "manager",
-      "to": "gate",
-      "label": "passo 6",
-      "variant": "security"
-    },
-    {
-      "id": "hub-manager",
-      "from": "hub",
+      "id": "bashguard-manager",
+      "from": "bashguard",
       "to": "manager",
-      "label": "repassa o pedido, sem aprovar",
-      "variant": "dashed",
-      "toSide": "top"
-    },
-    {
-      "id": "sessionstart-hub",
-      "from": "sessionstart",
-      "to": "hub",
-      "label": "posse da sessão",
-      "variant": "dashed"
+      "label": "nega ou pergunta",
+      "variant": "security"
     },
     {
       "id": "stopguard-manager",
       "from": "stopguard",
       "to": "manager",
-      "label": "segura a vez com tarefa pronta",
+      "label": "segura a vez",
       "variant": "security"
-    },
-    {
-      "id": "ledgerpy-memoria",
-      "from": "ledgerpy",
-      "to": "memoria",
-      "label": "reserva memória",
-      "variant": "dashed"
     }
   ],
   "boundaries": [
@@ -1129,39 +998,20 @@
   ],
   "cards": [
     {
-      "dot": "cyan",
-      "title": "Fluxo",
-      "items": [
-        "O dono pede; o manager dimensiona, cria a branch, escreve spec e plano (✋1)",
-        "Ciclos: dev por tarefa, depois reviewer e qa em paralelo, uma rodada de correção",
-        "gate.py READY → o dono aprova merge e push (✋2)"
-      ]
-    },
-    {
       "dot": "emerald",
       "title": "Estado",
       "items": [
-        "Toda execução de agente vira uma linha no ledger.jsonl, só pelo ledger.py",
-        "O status do ledger devolve o fio após compactar, alimenta o mod e o stop-guard",
-        "memoria.json divide a memória da máquina entre os projetos; o hub mostra"
-      ]
-    },
-    {
-      "dot": "rose",
-      "title": "Barreiras",
-      "items": [
-        "pre-commit barra segredo, dado pessoal e termos do dono",
-        "bash-guard nega pular o hook e a principal no modo autônomo; pergunta antes do push e do merge nela; na sessão de hub, só leitura",
-        "stop-guard não deixa a vez acabar com tarefa pronta e não despachada"
+        "Cada execução de agente vira uma linha no ledger, só pelo ledger.py",
+        "session-start devolve o status ao manager depois de compactar"
       ]
     },
     {
       "dot": "amber",
-      "title": "Outras skills",
+      "title": "Fora do desenho",
       "items": [
-        "atualizar aplica as notas do UPGRADING.md",
-        "validar, feedback-plugin e anonimizar fecham e revisam a entrega",
-        "hub repassa pedidos a vários projetos, mostra o que espera o dono e a vez de cada um na memória da máquina"
+        "hub: uma sessão que repassa pedidos a vários projetos",
+        "memoria.json: divide a memória da máquina entre os projetos",
+        "atualizar, validar, feedback-plugin e anonimizar"
       ]
     }
   ]
