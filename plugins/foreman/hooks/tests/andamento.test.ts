@@ -124,7 +124,7 @@ test('a plan cycle named "Ciclo 3" is not called "ciclo Ciclo 3", and its positi
   const named = { ...STATUS, scope: { ...STATUS.scope, current: 'Ciclo 3', position: 4, total: 4 } }
   expect(shown(named)[0]).toMatch(/^etapa 5, ciclo 3 \(4º de 4\), /)
   const plan = { ...STATUS, scope: { ...STATUS.scope, cycles: [{ cycle: 'Ciclo 3', tasks: ['T3.1'], left: ['T3.1'] }] } }
-  expect(paneLines(plan, [], NOW)).toContain('- ciclo 3: T3.1')
+  expect(paneLines(plan, [], NOW).some((line) => /^3\s+T3\.1\s+/.test(line))).toBe(true)
   const same = { ...STATUS, scope: { ...STATUS.scope, current: 'ciclo 2' } }
   expect(shown(same)[0]).toMatch(/^etapa 5, ciclo 2 de 3, /)
 })
@@ -133,7 +133,7 @@ test('the cleanup and fix tasks are named in words', () => {
   const late = { ...STATUS, steps: [], reviewer: [], dispatched: { cleanup: DISPATCHED, 'fix-2': DISPATCHED } }
   expect(shown(late)[1]).toBe('● dev na limpeza há 14 min   ● dev na correção 2 há 14 min')
   const back = { ...STATUS, dispatched: {}, reviewer: [], steps: [{ step: 'dev', task: 'cleanup', verdict: 'BLOCKED' }] }
-  expect(shown(back)[1]).toBe('depois: dev na limpeza (voltou BLOCKED)')
+  expect(shown(back)[1]).toBe('depois: dev de novo na limpeza (travou)')
 })
 
 test('each part of the band carries its tone: running, done, failed, ready, next, and what waits for you', () => {
@@ -154,25 +154,74 @@ test('the band says when the gate is next, and with no scope shows the ledger cy
   expect(shown(running)).toEqual(['etapa 5, ciclo 2', '● dev na T2.1 há 14 min   ● dev na T2.3 há 1h14'])
 })
 
-test('the pane lists what is left per cycle, the cycle runs, what comes next, VALIDAR, earlier cycles and fronts', () => {
+test('the pane reads as plain words: running now, what is left, what was done, what comes next, what waits for you', () => {
   const lines = paneLines(STATUS, [{ name: 'other', report: OTHER }], NOW)
   expect(lines[0]).toBe('etapa 5, ciclo 2 de 3, modo autônomo')
-  expect(lines).toContain('Faltam 3 tarefas em 2 ciclos:')
-  expect(lines).toContain('- ciclo 2: T2.1')
-  expect(lines).toContain('- ciclo R: TR.1, TR.2')
-  expect(lines).toContain('Agente         Tarefa     Veredito             Tempo    Tokens')
-  expect(lines).toContain('dev            T2.2       DONE                 3 min    98.357')
-  expect(lines).toContain('reviewer       -          FAIL (2 abertos)     1 min    -')
-  expect(lines).toContain('dev            T2.1       rodando              14 min   -')
-  expect(lines).toContain('Depois:')
+  expect(lines).toContain('Rodando agora:')
+  expect(lines).toContain('- dev na T2.1, há 14 min')
+  expect(lines).toContain('Ciclos (faltam 3 tarefas em 2 ciclos):')
+  expect(lines).toContain('Ciclo   Tarefas      Estado')
+  expect(lines).toContain('1       T1.1         ✓ feito')
+  expect(lines).toContain('2       T2.1, T2.2   ● rodando T2.1 (1 de 2 feitas)')
+  expect(lines).toContain('R       TR.1, TR.2   não começou')
+  expect(lines).toContain('Feito neste ciclo:')
+  expect(lines).toContain('- dev terminou a T2.2 (3 min)')
+  expect(lines).toContain('- revisão reprovou, com 2 problemas abertos (1 min)')
+  expect(lines).toContain('A seguir:')
   expect(lines).toContain('- correção (2 achados da revisão)')
-  expect(lines).toContain('Decisões que esperam você (VALIDAR):')
+  expect(lines).toContain('Esperando você:')
   expect(lines).toContain('- V1 page size 50')
   expect(lines).toContain('  recomendo: confirmar: 50 cabe na menor tela')
   expect(lines.join('\n')).not.toContain('sort by date')
-  expect(lines).toContain('- ciclo 1: 0 Critical, 1 Important, 2 Minor; 1 rodada de correção; 1h00 de agente')
+  expect(lines).toContain('- ciclo 1: 1 problema importante e 2 menores, 1 rodada de correção, 1h00 de agentes')
   expect(lines).toContain('Outras frentes:')
   expect(lines).toContain('- other: etapa 6, ciclo 2: 0 rodando, 1 pendente')
+  const text = lines.join('\n')
+  for (const word of ['Tokens', 'Veredito', 'Critical', 'Important', 'DONE', 'FAIL', '98.357']) expect(text).not.toContain(word)
+})
+
+test('the pane shows the queue: the next delivery, the later ones the deferred items were moved to, and what is open', () => {
+  const r = { ...STATUS,
+    next: [{ slug: 'partes-da-formatacao', ledger: '/w/next.jsonl', pending: ['plan review round 1 FAIL'], claims: [],
+             validar: [{ id: 'V1', text: 'five doubts of the plan', decision: null, recommend: 'as the plan says' }] }],
+    deferred: [
+      { id: 'D1', text: 'Tirar o prefixo antigo da poda do backup (moved here by docs/quality-reports/x.md)',
+        decision: 'moved to fim-do-prefixo-antigo: só depois de ~06/12' },
+      { id: 'D2', text: 'Contraste do interruptor desligado', decision: 'moved to passada-visual: junto dos outros' },
+      { id: 'D3', text: 'Aviso cobre as setas', decision: 'MOVED TO passada-visual: idem' },
+      { id: 'D4', text: 'Fingerprint do EAS', decision: null },
+      { id: 'D5', text: 'Já feito', decision: 'discarded: feito na 1.19.0' },
+    ] }
+  const lines = paneLines(r, [], NOW)
+  const text = lines.join('\n')
+  expect(lines).toContain('Próxima entrega:')
+  expect(lines).toContain('- partes da formatacao, em preparo')
+  expect(lines).toContain('- partes da formatacao: V1 five doubts of the plan')
+  expect(lines).toContain('Depois desta entrega:')
+  expect(lines).toContain('- fim do prefixo antigo')
+  expect(lines).toContain('  · Tirar o prefixo antigo da poda do backup')
+  expect(lines).toContain('- passada visual')
+  expect(lines).toContain('  · Contraste do interruptor desligado')
+  expect(lines).toContain('  · Aviso cobre as setas')
+  expect(lines).toContain('- sem entrega ainda')
+  expect(lines).toContain('  · Fingerprint do EAS')
+  expect(text).not.toContain('Já feito')
+  expect(text).not.toContain('moved here by')
+  expect(paneLines({ ...r, next: [{ ...r.next[0], pending: [], validar: [] }] }, [], NOW))
+    .toContain('- partes da formatacao, pronta para começar quando esta chegar ao gate')
+  expect(paneLines(STATUS, [], NOW).join(' ')).not.toContain('Depois desta entrega')
+  const long = { ...r, deferred: [{ id: 'D9', decision: null, text: 'Design da suíte inteira (8 Minor, um relatório): '
+    + 'D-2 captura da fatura a 360 sem rolar o painel; D-3 venceu em abrindo linha no detalhe da fatura; D-4 e o resto' }] }
+  const cut = paneLines(long, [], NOW).find((line) => line.startsWith('  · Design'))
+  expect(cut.length).toBeLessThanOrEqual(124)
+  expect(cut.endsWith('…')).toBe(true)
+})
+
+test('a plan cycle named "ciclo-1" reads as cycle 1', () => {
+  const dashed = { ...STATUS, scope: { ...STATUS.scope, current: 'ciclo-1', position: 1, total: 3,
+                                        cycles: [{ cycle: 'ciclo-1', tasks: ['T1'], left: ['T1'] }] } }
+  expect(paneLines(dashed, [], NOW)[0]).toBe('etapa 5, ciclo 1 de 3, modo autônomo')
+  expect(paneLines(dashed, [], NOW).some((line) => /^1\s+T1\s+/.test(line))).toBe(true)
 })
 
 test('the pane spells out each kind of step', () => {
@@ -183,7 +232,7 @@ test('the pane spells out each kind of step', () => {
   const asked = { ...STATUS, autonomous: false,
                   steps: [{ step: 'ask', agent: 'reviewer' }, { step: 'dev', task: 'T2.1', verdict: 'BLOCKED' }] }
   expect(paneLines(asked, [], NOW)).toContain('- falar com você (revisão ainda reprova depois da correção)')
-  expect(paneLines(asked, [], NOW)).toContain('- dev na T2.1 (voltou BLOCKED)')
+  expect(paneLines(asked, [], NOW)).toContain('- dev de novo na T2.1 (travou)')
   expect(paneLines({ ...STATUS, steps: [{ step: 'dev' }] }, [], NOW)).toContain('- primeira tarefa do dev')
   const loop = { ...STATUS, steps: [{ step: 'review', task: 'plan', round: 2, open: 3, report: '/w/r.md' },
                                      { step: 'ask', task: 'spec', rounds: 3 }, { step: 'stop', task: 'plan', rounds: 4 }] }
@@ -194,7 +243,7 @@ test('the pane spells out each kind of step', () => {
   expect(paneLines(waived, [], NOW)).toContain('- dispensar a revisão do plano (2 achados abertos vão para a Errata)')
   expect(waitsForYou({ ...waived, validar: [], ready_for_gate: false })).toBeNull()
   const ready = { ...STATUS, dispatched: {}, steps: [], ready_for_gate: true }
-  expect(paneLines(ready, [], NOW)).toContain('Pronto para o gate.')
+  expect(paneLines(ready, [], NOW)).toContain('Pronta para o gate.')
 })
 
 test('an old ledger without VALIDAR ids, runs, tokens, steps or scope still draws', () => {
@@ -325,7 +374,7 @@ test('/andamento answers in text where no pane can open, listing the other front
   expect(answer.text).not.toContain('- work:')
 })
 
-test('/andamento opens the pane and the pane draws the same table', async ($, on) => {
+test('/andamento opens the pane and the pane draws the same lines', async ($, on) => {
   const clock = stubs(on, STATUS)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   await start($, clock)
@@ -333,7 +382,7 @@ test('/andamento opens the pane and the pane draws the same table', async ($, on
   expect(answer).toEqual({})
   const ui = await $.ui.mount(PANE)
   expect(await ui.find({ type: 'Text', text: 'etapa 5, ciclo 2 de 3, modo autônomo' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /T2\.1\s+rodando/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '- dev na T2.1, há 14 min' })).toBeDefined()
   await ui.unmount()
 })
 
