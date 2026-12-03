@@ -13,9 +13,10 @@ Commands
                                                               one round of the spec, plan or security review loop
   add     --agent qa ... --full | --after-full | --interface  the qa ran the full test command, re-ran the fix
                                                               after it, or ran the interface
+  add     --agent dev ... --interface-skipped                 the dev did not run the interface flows its task changed
   add     --agent newcomer --verdict PASS|FAIL [--report <path> | --from-agent <agent id>]
                                                               the newcomer's reading at closing; it changes no step
-  claim   --task <id> [--worktree <path>] [--origin <rev>]
+  claim   --task <id> [--worktree <path>] [--origin <rev>] [--why finding|gate|red|user|finishing|lesson]
                                                         a dev run dispatched; refused if the task is in flight or done
   release --task <id>                                         frees a claim whose run was lost
   pause   --text <text>                                       the delivery stops; the text says what comes on return
@@ -90,7 +91,10 @@ interface" command on at least one path. When the CLAUDE.md at the ledger's root
 _(...)_ placeholder), the cycle open when the ledger first sees the line (start records whether the line was
 there; when it was not, the first add that sees it records an interface entry; a ledger whose start has no such key
 counts the line from the start, so for it and for a line there from the start it is cycle 1) closes only once one of its qa runs has --interface or --full: a machine that
-cannot run it is a block to make ready, not a VALIDAR. A cycle closed before the line appeared is never reopened (with
+cannot run it is a block to make ready, not a VALIDAR. add --interface-skipped on a dev run marks a task whose
+interface flows the dev did not run: its cycle closes only once a qa with --interface or --full came after it, and
+status names those tasks. With "Interface no qa final: sim" in the same Comandos section, no cycle asks for an
+interface run and --interface-skipped asks for nothing: the final full qa runs the interface. A cycle closed before the line appeared is never reopened (with
 none open, the next cycle needs it), and no cycle needs it once a qa ran it.
 
 The full suite runs once per delivery, at its final head (manager step 6), after what changes that head: once the
@@ -113,6 +117,11 @@ dev run, qa PASSed after the cycle's latest regular task, and qa ran again after
 finding. The next regular dev run opens the next cycle. A fix
 round (task fix-N) and the cleanup task (task cleanup) stay in the current cycle, even a closed one: they need a
 reviewer pass, and qa again only when a FAIL came before them.
+
+claim of a fix-N needs --why: finding (refused while the current cycle has no reviewer or qa FAIL open, so Minors
+wait for the finishing fix), gate, red (a failure found on integrating), user, finishing or lesson; the claim keeps it.
+From the second FAIL of the same agent in a cycle, the fix step carries rethink: the dev lists the states the code
+must handle and the test of each before changing the approach, instead of applying the one-line Fix again.
 
 Findings and reports
 --------------------
@@ -486,8 +495,12 @@ PARTIAL_REPORT_MINUTES = 90
 # a colon inside the label's parentheses is part of the label, as in gate.py's LABEL
 INTERFACE_LINE = re.compile(r"^- Verifica[çc][ãa]o de interface(?:[^:(\n]|\([^)\n]*\))*:[ \t]*(.*)$",
                             re.MULTILINE | re.IGNORECASE)
+FINAL_ONLY_LINE = re.compile(r"^- Interface no qa final(?:[^:(\n]|\([^)\n]*\))*:[ \t]*(.*)$", re.MULTILINE | re.IGNORECASE)
 # Set by main from the project's CLAUDE.md: the cycle open when the line appears closes only once a qa ran it.
 NEEDS_INTERFACE = False
+# Set by main: the project runs the interface only in the delivery's final full qa, so no cycle asks for it.
+INTERFACE_AT_END = False
+FIX_REASONS = ("finding", "gate", "red", "user", "finishing", "lesson")
 QUALITY_REPORTS = "docs/quality-reports"
 MOVED = re.compile(r"- D\d+ (.*?) -> (moved to .*)", re.IGNORECASE)
 MOVED_TO = re.compile(r"moved to ([a-z0-9][\w.-]*):", re.IGNORECASE)
@@ -694,24 +707,34 @@ def report_of(entry):
     return {"report": entry["report"]} if entry.get("report") else {}
 
 
-def interface_line(ledger):
-    """True when the project's CLAUDE.md, at the ledger's root, gives a Verificação de interface command."""
+def comandos_value(ledger, line):
+    """The value of that line of the Comandos section of the project's CLAUDE.md, at the ledger's root, or ""."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ledger))), "CLAUDE.md")
     try:
         text = open(path, encoding="utf-8").read()
     except OSError:
-        return False
+        return ""
     section = re.split(r"^## ", text, flags=re.MULTILINE)
     comandos = next((part for part in section if part.lower().startswith("comandos")), "")
-    match = INTERFACE_LINE.search(comandos)
-    value = match.group(1).strip() if match else ""
+    match = line.search(comandos)
+    return match.group(1).strip() if match else ""
+
+
+def interface_line(ledger):
+    """True when the project's CLAUDE.md, at the ledger's root, gives a Verificação de interface command."""
+    value = comandos_value(ledger, INTERFACE_LINE)
     return bool(value) and not value.startswith("_(")
+
+
+def interface_at_end(ledger):
+    """True when the project's Comandos say "Interface no qa final: sim": only the final full qa runs the interface."""
+    return comandos_value(ledger, FINAL_ONLY_LINE).lower().startswith(("sim", "yes"))
 
 
 def first(entries, groups):
     """The interface the last of groups needs: when the project has the line, only the cycle open when the ledger
     first saw it (its interface entry, else now), and none once a qa ran it; a cycle closed before stays closed."""
-    if not NEEDS_INTERFACE:
+    if not NEEDS_INTERFACE or INTERFACE_AT_END:
         return False
     opening = entries[0] if entries and entries[0]["type"] == "start" else {}
     # an older ledger, or one started with the line, counts it from the start
@@ -766,10 +789,13 @@ def extension(entries, group, task=None):
 
 def cycle_state(cycle, autonomous=False, extended=None, interface=False):
     tasks, reviews, checks = {}, [], []
-    work = last_dev = last_review = last_qa = seen_qa = needs_qa = -1
+    work = last_dev = last_review = last_qa = seen_qa = needs_qa = last_screen = -1
+    skipped = {}
     for index, entry in enumerate(cycle):
         if entry["agent"] == "dev":
             tasks[entry["task"]] = entry
+            if entry.get("interface_skipped") and NEEDS_INTERFACE and not INTERFACE_AT_END:
+                skipped[entry["task"]] = index
             if not is_task(entry, FOLLOW_UP):
                 work = index
             if any(run["verdict"] == "FAIL" for run in cycle[last_dev + 1:index] if run["agent"] in ("reviewer", "qa")):
@@ -781,6 +807,8 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
         elif entry["agent"] == "qa":
             checks.append(entry)
             seen_qa = index
+            if entry.get("interface") or entry.get("full"):
+                last_screen = index
             # A qa that tested a commit before the latest dev run (dispatched before the fix) covers what came before it.
             last_qa = last_dev - 0.5 if entry.get("stale") else index
     pending, steps = [], []
@@ -805,19 +833,24 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
             for run in cycle[last_review + 1:] if run["agent"] == "dev")):
         need("reviewer has not reviewed the latest changes", "reviewer")
     elif reviews[-1]["verdict"] == "FAIL":
-        need(f"reviewer FAIL ({reviews[-1]['open']} open{where(reviews[-1])}): dev fixes every finding in one batch",
-             "fix", agent="reviewer", open=reviews[-1]["open"], **report_of(reviews[-1]))
+        need(f"reviewer FAIL ({reviews[-1]['open']} open{where(reviews[-1])}): {fix_text(cycle, 'reviewer')}",
+             "fix", agent="reviewer", open=reviews[-1]["open"], **report_of(reviews[-1]), **rethink(cycle, "reviewer"))
     if not checks or last_qa < work:
         need("qa has not run on the cycle's tasks", "qa")
     elif checks[-1]["verdict"] == "FAIL" and seen_qa > last_dev:
-        need(f"qa FAIL ({checks[-1]['open']} open{where(checks[-1])}): dev fixes every finding in one batch",
-             "fix", agent="qa", open=checks[-1]["open"], **report_of(checks[-1]))
+        need(f"qa FAIL ({checks[-1]['open']} open{where(checks[-1])}): {fix_text(cycle, 'qa')}",
+             "fix", agent="qa", open=checks[-1]["open"], **report_of(checks[-1]), **rethink(cycle, "qa"))
     elif last_qa < needs_qa:
         need("qa has not re-run the scenarios the fix touched", "qa", rerun=True)
     elif interface and not any(entry.get("interface") or entry.get("full") for entry in checks):
         need("this cycle closes only once a qa ran the interface (Verificação de interface) on at least one path: open, "
              "sign in, a screen with data; add it with --interface. A machine that cannot run it is a block, never a "
              "VALIDAR: make it ready (Preparar uma máquina) first", "qa", interface=True)
+    elif any(index > last_screen for index in skipped.values()):
+        late = [task for task, index in skipped.items() if index > last_screen]
+        need(f"the dev did not run the interface of {', '.join(late)} (--interface-skipped): run those flows on the "
+             "integrated head as soon as the wave is in, with qa --interface, and send a failure back to that task's "
+             "dev before the cycle goes on", "qa", interface=True, tasks=late)
     rounds = 1 if extended is None else 0
     for agent, done in (("reviewer", reviews), ("qa", checks)) if not autonomous else ():
         failed = sum(1 for index, entry in enumerate(cycle) if index >= (extended or 0) and entry["agent"] == agent
@@ -829,6 +862,19 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
             else:
                 need(f"{agent} still fails after a fix round: ask the user", "ask", agent=agent)
     return state, pending
+
+
+def rethink(cycle, agent):
+    """From the second FAIL of that agent in the cycle, the fix asks the dev to rethink instead of patching again."""
+    return {"rethink": True} if sum(1 for entry in cycle if entry["agent"] == agent
+                                    and entry["verdict"] == "FAIL") > 1 else {}
+
+
+def fix_text(cycle, agent):
+    return "dev fixes every finding in one batch" + (
+        ", after a rethink (second FAIL in this cycle): the dev first lists the states the code must handle and the "
+        "test of each, then changes the approach, instead of applying the one-line Fix again" if rethink(cycle, agent)
+        else "")
 
 
 def review_loop(entries, task):
@@ -1253,6 +1299,8 @@ def add(args):
                   "a delivery runs its full suite once, at its final head: ") + "; ".join(before_full))
     if args.interface and args.agent != "qa":
         sys.exit("--interface marks a qa run that ran the interface (Verificação de interface)")
+    if args.interface_skipped and args.agent != "dev":
+        sys.exit("--interface-skipped marks a dev run that did not run the interface flows its task changed")
     blocking = args.critical + args.important
     if args.agent in ("reviewer", "qa") and (args.verdict == "FAIL") != (blocking > 0):
         sys.exit("FAIL needs open Critical/Important findings (--critical or --important > 0) and PASS none")
@@ -1286,6 +1334,8 @@ def add(args):
         entry["after_full"] = True
     if args.interface:
         entry["interface"] = True
+    if args.interface_skipped:
+        entry["interface_skipped"] = True
     if args.seconds is not None:
         entry["seconds"] = seconds(args.seconds)
     if args.tokens is not None:
@@ -1725,10 +1775,20 @@ def claim(args):
     if crossed:
         sys.exit(f"{args.task} collides with a task in flight: {'; '.join(crossed)}; it waits for that task's add")
     groups = cycles(entries)
-    done = cycle_state(groups[-1], interface=first(entries, groups))[0]["tasks"].get(args.task)
+    state = cycle_state(groups[-1], interface=first(entries, groups))[0]
+    done = state["tasks"].get(args.task)
     if done and done["verdict"] in DONE:
         sys.exit(f"{args.task} is already done in cycle {len(groups)}: use a new task id (fix-N for a fix round)")
     where = {}
+    if FIX_TASK.fullmatch(args.task):
+        if not args.why:
+            sys.exit(f"a fix-N says why it opens: --why {'|'.join(FIX_REASONS)}")
+        if args.why == "finding" and not any(step["step"] == "fix" for step in state["steps"]):
+            sys.exit("no reviewer or qa FAIL is open in this cycle: a Minor or a finding left for later waits for the "
+                     "finishing fix of step 5 (--why finishing), or is deferred")
+        where["why"] = args.why
+    elif args.why:
+        sys.exit("--why is for a fix-N")
     if args.worktree:
         if not os.path.isdir(args.worktree):
             sys.exit(f"--worktree {args.worktree} is no directory")
@@ -3124,6 +3184,8 @@ def main():
     command.add_argument("--after-full", action="store_true",
                          help="the qa re-ran, after a fix, the flows the full qa failed and those the fix touches")
     command.add_argument("--interface", action="store_true", help="the qa ran the interface (Verificação de interface)")
+    command.add_argument("--interface-skipped", action="store_true",
+                         help="the dev did not run the interface flows its task changed (its Interface run: says why)")
     command.set_defaults(run=add)
     for name, run in (("claim", claim), ("release", release)):
         command = commands.add_parser(name)
@@ -3131,6 +3193,8 @@ def main():
         if name == "claim":
             command.add_argument("--worktree", help="where the dev works: an existing directory")
             command.add_argument("--origin", help="the commit the dev's work starts from")
+            command.add_argument("--why", choices=FIX_REASONS, help="a fix-N's reason: finding (a reviewer or qa "
+                                 "FAIL open), gate, red (a failure on integrating), user, finishing (step 5) or lesson")
         command.set_defaults(run=run)
     command = commands.add_parser("pause")
     command.add_argument("--text", required=True)
@@ -3219,8 +3283,9 @@ def main():
     command.set_defaults(run=gate_run)
     args = parser.parse_args()
     args.ledger = args.ledger or default_ledger(args.command)
-    global NEEDS_INTERFACE
+    global NEEDS_INTERFACE, INTERFACE_AT_END
     NEEDS_INTERFACE = interface_line(args.ledger)
+    INTERFACE_AT_END = interface_at_end(args.ledger)
     preparation_only(args)
     shared = os.path.exists(memoria.path())  # no file, no reservation to renew or free: no git call per command
     if shared and not (args.command == "status" and args.json):  # the mod's and the hub's read keep no dead session's

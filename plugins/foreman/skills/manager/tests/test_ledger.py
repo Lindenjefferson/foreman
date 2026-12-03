@@ -3638,5 +3638,85 @@ check("start records the delivery branch, and a run read from the main folder on
       r.returncode == 0 and written[0].get("branch") == "feat/bh" and written[-1].get("head") == tip,
       (r.stderr, r2.stderr, written[0], written[-1]))
 
+# Fix rounds: a fix-N says why it opens, and one opened for a finding needs a FAIL still open
+rounds_dir = tempfile.mkdtemp(prefix="ledger_rounds_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=rounds_dir, check=True, capture_output=True)
+ROUNDS = os.path.join(rounds_dir, ".superpowers", "ledger.jsonl")
+run("start", "--slug", "rounds", ledger=ROUNDS, cwd=rounds_dir)
+check("a regular task is claimed with no --why", run("claim", "--task", "T1", ledger=ROUNDS).returncode == 0)
+add("dev", "DONE", "T1", ledger=ROUNDS)
+add("reviewer", "PASS", ledger=ROUNDS)
+add("qa", "PASS", ledger=ROUNDS)
+r = run("claim", "--task", "fix-1", ledger=ROUNDS)
+check("a fix-N claim with no --why is refused, naming the reasons", r.returncode != 0 and "--why" in r.stderr, r.stderr)
+r = run("claim", "--task", "fix-1", "--why", "finding", ledger=ROUNDS)
+check("a fix-N for a finding with no FAIL open is refused: Minors wait for the finishing fix",
+      r.returncode != 0 and "finishing" in r.stderr, r.stderr)
+r = run("claim", "--task", "fix-1", "--why", "finishing", ledger=ROUNDS)
+written = [json.loads(line) for line in open(ROUNDS, encoding="utf-8")]
+check("a finishing fix-N is claimed with no FAIL open, and the claim keeps its reason",
+      r.returncode == 0 and written[-1].get("why") == "finishing", (r.stderr, written[-1]))
+add("dev", "DONE", "fix-1", ledger=ROUNDS)
+add("reviewer", "PASS", ledger=ROUNDS)
+add("dev", "DONE", "T2", ledger=ROUNDS)
+add("reviewer", "FAIL", open_count=1, ledger=ROUNDS)
+add("qa", "PASS", ledger=ROUNDS)
+r = run("claim", "--task", "fix-2", "--why", "finding", ledger=ROUNDS)
+check("a fix-N for a finding is claimed while a FAIL is open", r.returncode == 0, r.stderr)
+fix_steps = [step for step in status(ROUNDS)["steps"] if step["step"] == "fix"]
+check("the first FAIL of a cycle asks for a plain fix", fix_steps and not fix_steps[0].get("rethink"), fix_steps)
+add("dev", "DONE", "fix-2", ledger=ROUNDS)
+add("reviewer", "FAIL", open_count=1, ledger=ROUNDS)
+state = status(ROUNDS)
+fix_steps = [step for step in state["steps"] if step["step"] == "fix"]
+check("the second FAIL of the same agent in a cycle asks the dev to rethink, not to apply the one-line Fix",
+      fix_steps and fix_steps[0].get("rethink") is True and any("rethink" in item for item in state["pending"]),
+      (state["pending"], fix_steps))
+
+# A dev that could not run the interface says so; the cycle then needs an interface run after it, unless the project
+# runs the interface only in the final qa
+skip_dir = tempfile.mkdtemp(prefix="ledger_skip_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=skip_dir, check=True, capture_output=True)
+
+
+def skip_claude(final_only):
+    with open(os.path.join(skip_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Verificação de interface: `npx maestro test e2e/`\n"
+                     + ("- Interface no qa final: sim (o dev e o qa do ciclo não rodam a interface)\n"
+                        if final_only else "") + "\n## Outra\n")
+
+
+skip_claude(False)
+SKIP = os.path.join(skip_dir, ".superpowers", "ledger.jsonl")
+run("start", "--slug", "skip", ledger=SKIP, cwd=skip_dir)
+add("dev", "DONE", "T1", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+run("add", "--agent", "qa", "--verdict", "PASS", "--interface", ledger=SKIP)
+r = run("add", "--agent", "qa", "--verdict", "PASS", "--interface-skipped", ledger=SKIP)
+check("--interface-skipped is refused on a qa run", r.returncode != 0 and "--interface-skipped" in r.stderr, r.stderr)
+r = run("add", "--agent", "dev", "--task", "T2", "--verdict", "DONE", "--interface-skipped", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+add("qa", "PASS", ledger=SKIP)
+state = status(SKIP)
+check("a cycle whose dev skipped the interface needs a qa --interface after it, naming the task",
+      r.returncode == 0 and state["ready_for_gate"] is False
+      and any("T2" in item and "interface" in item for item in state["pending"]), (r.stderr, state["pending"]))
+run("add", "--agent", "qa", "--verdict", "PASS", "--interface", ledger=SKIP)
+check("a qa --interface after the skipped task closes the cycle", status(SKIP)["ready_for_gate"] is True,
+      status(SKIP)["pending"])
+skip_claude(True)
+FINAL = os.path.join(skip_dir, ".superpowers", "final.jsonl")
+run("start", "--slug", "final", ledger=FINAL, cwd=skip_dir)
+run("add", "--agent", "dev", "--task", "T1", "--verdict", "DONE", "--interface-skipped", ledger=FINAL)
+add("reviewer", "PASS", ledger=FINAL)
+add("qa", "PASS", ledger=FINAL)
+state = status(FINAL)
+check("with Interface no qa final, no cycle asks for an interface run: the final full qa runs it",
+      state["ready_for_gate"] is True, state["pending"])
+
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)
