@@ -31,6 +31,11 @@ Toda ideia passa pelo filtro do [`CLAUDE.md`](../CLAUDE.md) e termina numa desta
 
 Cada item diz o sinal que o traz de volta.
 
+- **Publicação irreversível** (análise de tipos da 1.22.0; três ideias do dono gravam firmware): o caminho de volta provado antes de publicar (firmware, loja, release de biblioteca), como fatia por propriedade. Sinal: a primeira entrega que grave firmware ou publique em loja, ou um achado Important de volta atrás num segundo projeto.
+- **Fatia "contrato público"** (mesma análise): API, CLI e biblioteca, com o que é contrato de máquina (exit code, saída `--json`, versão que quebra é major). Sinal: o primeiro projeto de CLI, biblioteca ou servidor MCP, ou uma quebra de contrato entre dois projetos que custe uma rodada.
+- **Dados/pipeline e desktop** (mesma análise): sem projeto do dono. Sinal: o primeiro projeto desse tipo.
+- **"Falha só da camada lenta ganha teste rápido" como regra geral** (medição da 1.22.0: 95% no app, 43% no site). Sinal: um segundo projeto acima da metade.
+- **O fluxo de interface escrito errado** (mesma medição: 10 de 24 achados no site e 13 de 39 no app vieram do próprio fluxo, não do produto). Sinal: o `interface_dev` da 1.22.0 mostrar o mesmo numa entrega, para medir onde o fluxo devia ser conferido.
 - **O `add --report` da varredura não lê a duração dela** (um projeto do autor, foreman 1.16.6): o `status` pediu `measure --seconds` da varredura, e a duração estava no `duration_s` do relatório. Volta com o segundo caso.
 - **Reserva de memória que expira em silêncio** (um app do autor, foreman 1.18.0): uma reserva passou de 2 h sem renovar durante a suíte final, e o `liberar` respondeu "released 0". Qualquer comando do `ledger.py` renova as reservas do projeto, menos o `status --json`; um manager parado esperando uma suíte longa não roda nenhum. Não custou rodada. Volta se uma reserva expirada deixar outro projeto despachar por cima de uma suíte em curso; então o `status` avisa a reserva perto dos 2 h, ou o mod renova enquanto o agente roda. Esforço: P.
 - **`capacity` fora da raiz não diz que falta o `CLAUDE.local.md`** (mesmo app): rodado num clone sem o arquivo, responde "dispatch unknown" e pede a linha a preencher, sem dizer que o arquivo inteiro não está ali. Não custou rodada. Volta num segundo caso; então a razão diz que o `CLAUDE.local.md` falta na pasta. Esforço: P.
@@ -100,6 +105,8 @@ Cada item diz o sinal que o traz de volta.
 
 ## Recusado
 
+- **Módulos ou perfis por tipo de projeto, e o tipo como chave de comportamento** (pedido do dono, analisado na 1.22.0): três apps Android vão de 2,4 a 47,5 min por passada e de 0,40 a 0,78 `fix-N` por tarefa; um perfil "mobile" daria a um a regra do outro. Ficou a linha `Tipo:` como ponto de partida do kickoff.
+- **Proporção fixa da pirâmide de testes como regra** (mesma análise): as fontes (web.dev, Fowler) dizem que a forma depende da arquitetura.
 - **Etiqueta "pre-existing" no relatório do `reviewer`** (nota de boas práticas do dono): na medição da 1.21.0, das re-revisões FAIL de uma entrega, nenhum achado tratava de código que a rodada não tocou; o passo 4.3 já adia o defeito anterior à rodada.
 - **`capacity --copias N`** (um app do autor, foreman 1.18.0): repetir `--rotulo`, um por cópia, já reserva várias, e o `--help` diz "repeat per copy"; cada cópia precisa do próprio rótulo para ser liberada sozinha, e um contador não daria isso.
 - **Merge negado no modo autônomo com a aprovação permanente** (um projeto do autor, foreman 1.14.0): não se reproduz; na 1.14.2, o mesmo projeto, em modo autônomo e com `approve --until`, fez merge e push com o relatório do gate já commitado, sem negação. Na primeira vez, o relatório provavelmente ainda não estava commitado, e a negação foi a checagem funcionando.

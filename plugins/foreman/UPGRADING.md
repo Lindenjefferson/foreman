@@ -4,6 +4,18 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.22.0 — o tipo como ponto de partida, a interface medida
+
+Pela análise do Fable sobre os quatro projetos mais avançados do autor e as ideias de projeto do dono, com as boas práticas de cada tipo pesquisadas em fontes primárias (Fowler, Feathers, OWASP ASVS e MASVS, documentação do Android, Playwright, clig.dev, dbt). O tipo não prevê o custo: três apps Android vão de 2,4 a 47,5 min por passada completa e de 0,40 a 0,78 `fix-N` por tarefa, e o site custa quase o mesmo que o app mais caro. Por isso o tipo não vira chave de comportamento: as fatias de `checklists/` dizem o que conferir, e as linhas de projeto decididas por número dizem quando rodar a camada cara.
+
+- **O ledger grava o resultado da interface do `dev`** (melhoria): `add --agent dev --interface-ran <duração> [--interface-caught]` registra quanto tempo o `dev` rodou os fluxos da tarefa e se pegou uma falha do produto, e o `status --json` dá `metrics.interface_dev` (`ran`, `caught`, `seconds`, `skipped`, `unreported`). A linha "Interface no qa final" de cada projeto passa a ser conferida a cada `feedback-plugin`, em vez de garimpada nas transcrições: o número que decidiu a linha num app do autor não se reproduziu (17 de 137 contra até 74 de 154, conforme o critério de falha). Número: `interface_dev.caught` / `ran` por entrega, e as `fix-N` depois do `qa` final nos projetos com a linha.
+- **Linha `Tipo:` no `CLAUDE.md` do projeto** (melhoria, decisão do dono): o kickoff a preenche com o que o produto é, em palavras, e a partir dela propõe as fatias e a linha "Interface no qa final"; o usuário confirma, e dali em diante decidem as fatias e as linhas, nunca o tipo. Número: achados de origem `plan` ou `assumption` sobre algo que uma fatia não lida teria coberto.
+- **Código que o projeto não escreveu** (melhoria, decisão do dono, antes de um caso medido, pelo rumo a entregas com clientes; cinco das sete ideias de projeto do dono partem de código pronto): o `discovery` registra a linha de base de testes no commit de partida (áreas com teste, sem teste, o comando), e o checklist da spec pergunta qual comportamento não pode mudar e qual teste de caracterização o fixa, numa primeira tarefa que só põe teste (Feathers). Número: rodadas e achados `assumption` na primeira entrega sobre código de terceiro.
+
+Medido e não entregue: "falha achada só na camada lenta ganha teste na camada rápida" como regra geral. Nos relatórios FAIL do `qa` completo, a camada rápida veria 95% dos achados de produto no app, mas 43% no site (3 de 7), abaixo da metade combinada; segue na fatia `device-and-lifecycle.md`. Nos dois, o próprio fluxo de teste errado (seletor, texto, espera) deu 10 de 24 e 13 de 39 achados.
+
+**Ao atualizar:** o manager passa a dar `--interface-ran` ou `--interface-skipped` no `add` de cada `dev` que mexe em tela; um ledger anterior segue legível, e as execuções dele contam como `unreported`. O kickoff de um projeto existente acrescenta a linha `Tipo:` como lacuna a preencher.
+
 ## 1.21.0 — menos rodadas de correção
 
 Pela medição de um mês de entregas em quatro projetos do autor (ledgers e transcrições, conferida por uma revisão do Fable): as rodadas `fix-N` somaram cerca de 105 h de `dev`, 35% do tempo dele, e mais da metade abriu sem FAIL antes. A suíte inteira que o manager roda por tarefa custou só 2,4 h e pegou falhas reais, e fica.

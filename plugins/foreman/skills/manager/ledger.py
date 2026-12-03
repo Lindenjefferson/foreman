@@ -14,6 +14,8 @@ Commands
   add     --agent qa ... --full | --after-full | --interface  the qa ran the full test command, re-ran the fix
                                                               after it, or ran the interface
   add     --agent dev ... --interface-skipped                 the dev did not run the interface flows its task changed
+  add     --agent dev ... --interface-ran <duration> [--interface-caught]
+                                                              the dev ran them, for that long, and caught a failure
   add     --agent newcomer --verdict PASS|FAIL [--report <path> | --from-agent <agent id>]
                                                               the newcomer's reading at closing; it changes no step
   claim   --task <id> [--worktree <path>] [--origin <rev>] [--why finding|gate|red|user|finishing|lesson]
@@ -391,7 +393,9 @@ agent stored, the delivery base for the first. On any git failure nothing is sto
 
 status --json gives metrics.lines: tasks {task: added+removed over its dev runs}, total, follow_up (fix-N and
 cleanup), share (follow_up/total, 2 decimals, null at 0) and unmeasured (dev runs with no diff, as every run of an
-older ledger); and metrics.verdicts: {needs_context, blocked} over the dev runs. It is advice, never pending: pending,
+older ledger); metrics.verdicts: {needs_context, blocked} over the dev runs; and metrics.interface_dev: {ran,
+caught, seconds, skipped, unreported} over the dev runs (add --interface-ran, --interface-caught, --interface-skipped;
+unreported is a dev run with none of them), the number that decides the project's "Interface no qa final" line. It is advice, never pending: pending,
 steps and ready_for_gate do not change.
 
 Delivery clock
@@ -1301,6 +1305,12 @@ def add(args):
         sys.exit("--interface marks a qa run that ran the interface (Verificação de interface)")
     if args.interface_skipped and args.agent != "dev":
         sys.exit("--interface-skipped marks a dev run that did not run the interface flows its task changed")
+    if args.interface_ran and args.agent != "dev":
+        sys.exit("--interface-ran records how long a dev run spent running the interface flows its task changed")
+    if args.interface_caught and not args.interface_ran:
+        sys.exit("--interface-caught says the dev's interface run caught a failure: give --interface-ran too")
+    if args.interface_ran and args.interface_skipped:
+        sys.exit("--interface-ran and --interface-skipped exclude each other")
     blocking = args.critical + args.important
     if args.agent in ("reviewer", "qa") and (args.verdict == "FAIL") != (blocking > 0):
         sys.exit("FAIL needs open Critical/Important findings (--critical or --important > 0) and PASS none")
@@ -1336,6 +1346,8 @@ def add(args):
         entry["interface"] = True
     if args.interface_skipped:
         entry["interface_skipped"] = True
+    if args.interface_ran:
+        entry["interface_run"] = {"seconds": seconds(args.interface_ran), "caught": bool(args.interface_caught)}
     if args.seconds is not None:
         entry["seconds"] = seconds(args.seconds)
     if args.tokens is not None:
@@ -2372,7 +2384,7 @@ def metrics(entries):
     return {"cycles": per_cycle, "reviews": loops, "origins": found,
             "time": {**totals(measured, "seconds"), "delivery": delivery_clock(entries, measured)},
             "tokens": totals(measured, "tokens"), "lines": line_totals(entries), "verdicts": verdict_counts(entries),
-            "lessons": lessons}
+            "interface_dev": interface_yield(entries), "lessons": lessons}
 
 
 def delivery_clock(entries, measured):
@@ -2410,6 +2422,16 @@ def delivery_clock(entries, measured):
     clock = int((end - begin).total_seconds() - paused - waited)
     return {"elapsed": clock, "paused": int(paused), "queued": int(waited), "agents": int(agents),
             "share": round(agents / clock, 2) if clock > 0 else None}
+
+
+def interface_yield(entries):
+    """What the dev's own interface runs cost and caught, so a line like "Interface no qa final" is decided by number."""
+    devs = [entry for entry in runs(entries) if entry["agent"] == "dev"]
+    ran = [entry["interface_run"] for entry in devs if entry.get("interface_run")]
+    return {"ran": len(ran), "caught": sum(1 for item in ran if item["caught"]),
+            "seconds": sum(item["seconds"] for item in ran),
+            "skipped": sum(1 for entry in devs if entry.get("interface_skipped")),
+            "unreported": sum(1 for entry in devs if not entry.get("interface_run") and not entry.get("interface_skipped"))}
 
 
 def verdict_counts(entries):
@@ -3186,6 +3208,10 @@ def main():
     command.add_argument("--interface", action="store_true", help="the qa ran the interface (Verificação de interface)")
     command.add_argument("--interface-skipped", action="store_true",
                          help="the dev did not run the interface flows its task changed (its Interface run: says why)")
+    command.add_argument("--interface-ran", help="how long the dev spent running the interface flows its task changed, "
+                         "from its Interface run: line (90, 12m, 1h5m)")
+    command.add_argument("--interface-caught", action="store_true",
+                         help="with --interface-ran: that run caught a failure of the product, which the dev fixed")
     command.set_defaults(run=add)
     for name, run in (("claim", claim), ("release", release)):
         command = commands.add_parser(name)

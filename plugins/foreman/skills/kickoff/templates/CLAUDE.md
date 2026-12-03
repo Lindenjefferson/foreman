@@ -2,6 +2,8 @@
 
 {{DESCRIPTION}}
 
+Tipo: {{TIPO}} _(o que o produto é, em palavras, como "app mobile com API própria" ou "fork de um app aberto": ponto de partida para as fatias de `checklists/` e as linhas de "Comandos" que o kickoff propõe; quem decide o fluxo são elas, nunca o tipo)_
+
 ## Documentação: `/docs`, não comentário no código
 
 - **Não escrever comentários nem docstrings em classes, funções ou componentes** para explicar o que fazem. O código deve se explicar por nomes e estrutura.
