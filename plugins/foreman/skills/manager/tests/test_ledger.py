@@ -3718,5 +3718,30 @@ state = status(FINAL)
 check("with Interface no qa final, no cycle asks for an interface run: the final full qa runs it",
       state["ready_for_gate"] is True, state["pending"])
 
+# The dev's interface run is recorded, so a line like "Interface no qa final" is decided by the number
+yield_dir = tempfile.mkdtemp(prefix="ledger_yield_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=yield_dir, check=True, capture_output=True)
+YIELD = os.path.join(yield_dir, ".superpowers", "ledger.jsonl")
+run("start", "--slug", "yield", ledger=YIELD, cwd=yield_dir)
+r = run("add", "--agent", "dev", "--task", "T1", "--verdict", "DONE", "--interface-ran", "12m",
+        "--interface-caught", ledger=YIELD)
+r2 = run("add", "--agent", "dev", "--task", "T2", "--verdict", "DONE", "--interface-ran", "8m", ledger=YIELD)
+run("add", "--agent", "dev", "--task", "T3", "--verdict", "DONE", "--interface-skipped", ledger=YIELD)
+add("dev", "DONE", "T4", ledger=YIELD)
+dev_yield = status(YIELD)["metrics"].get("interface_dev")
+check("the dev's interface runs are counted: ran, caught a failure, minutes, skipped and not reported",
+      r.returncode == 0 and r2.returncode == 0
+      and dev_yield == {"ran": 2, "caught": 1, "seconds": 1200, "skipped": 1, "unreported": 1},
+      (r.stderr, r2.stderr, dev_yield))
+r = run("add", "--agent", "dev", "--task", "T5", "--verdict", "DONE", "--interface-caught", ledger=YIELD)
+check("--interface-caught needs --interface-ran", r.returncode != 0 and "--interface-ran" in r.stderr, r.stderr)
+r = run("add", "--agent", "dev", "--task", "T5", "--verdict", "DONE", "--interface-ran", "5m",
+        "--interface-skipped", ledger=YIELD)
+check("--interface-ran and --interface-skipped are exclusive", r.returncode != 0, r.stderr)
+r = run("add", "--agent", "qa", "--verdict", "PASS", "--interface-ran", "5m", ledger=YIELD)
+check("--interface-ran is refused on a qa run", r.returncode != 0 and "--interface-ran" in r.stderr, r.stderr)
+
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)

@@ -64,6 +64,7 @@ A table: code | when it happens | status or return | user-facing message | logge
 - Permissions as a matrix (role × resource × action × relationship to the record), every cell tested, not a sample.
 - Per rule or policy: the test that proves it, including the negative case and the boundary (n-1, n, n+1; both edges of time windows; the limit of every derived value).
 - Null or empty for every argument.
+- Code the project did not write with no tests in the area the change touches (a fork, a client's or a vendor's code): the behavior that must not change, and the characterization test that fixes it, in a first task that only adds tests.
 - Mutation targets: the guards whose loosening must turn a test red (locks, access rules, limits, invariants, audit calls, permission checks).
 - What cannot be automated and how it is verified by hand.
 

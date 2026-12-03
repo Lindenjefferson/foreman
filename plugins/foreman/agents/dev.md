@@ -59,7 +59,7 @@ Mutation evidence: <guard loosened> -> <test> red, restored   (or n/a — no gua
 Docs: <file updated, or none needed and why>
 Errata: <one line for the plan's ## Errata per divergence from the plan, or none>
 Lessons: <lines of docs/lessons.md that applied and how the diff meets them, or none applied>; proposed: <a new lesson and the check that could catch it, or none>
-Interface run: <each interface test or flow added or changed, the paths run, the result quoted | not run here: why (DONE_WITH_CONCERNS) | waits for the final qa (Interface no qa final) | n/a — none>
+Interface run: <each interface test or flow added or changed, the paths run, the result quoted, the minutes spent, and whether it caught a failure of the product | not run here: why (DONE_WITH_CONCERNS) | waits for the final qa (Interface no qa final) | n/a — none>
 Mock: <screens and formats compared with the mock, differences left and why, or n/a — no screen with a mock>
 Processes: none left running (each one you started, stopped by PID); ports: <each port you started a server on, or none>
 ```
