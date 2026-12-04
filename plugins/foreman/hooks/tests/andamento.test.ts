@@ -149,6 +149,13 @@ test('the band says when the gate is next, and with no scope shows the ledger cy
   const ready = { ...STATUS, dispatched: {}, steps: [], pending: [], ready_for_gate: true, scope: null, validar: [],
                   reviewer: [], qa: [] }
   expect(shown(ready)).toEqual(['etapa 5, ciclo 2, modo autônomo', '✓ pronto para o gate'])
+  const landed = { ...ready, steps: [{ step: 'leftover', text: 'leftover branch' }], ready_for_gate: false,
+                   integrated: 'main' }
+  expect(shown(landed)).toEqual(['etapa 5, ciclo 2, modo autônomo', '✓ integrada em main: abrir a próxima entrega'])
+  expect(waitsForYou(landed)).toBe('integrada em main: abrir a próxima entrega')
+  expect(paneLines(landed, [], NOW)).toContain('Integrada em main: abrir a próxima entrega.')
+  expect(paneLines(STATUS, [{ name: 'other', report: landed }], NOW).some((line) => line.endsWith('integrada em main')))
+    .toBe(true)
   const running = { ...STATUS, steps: [], scope: null, validar: [], autonomous: false, reviewer: [],
                     dispatched: { 'T2.1': DISPATCHED, 'T2.3': '2026-10-17T16:32:48+00:00' } }
   expect(shown(running)).toEqual(['etapa 5, ciclo 2', '● dev na T2.1 há 14 min   ● dev na T2.3 há 1h14'])

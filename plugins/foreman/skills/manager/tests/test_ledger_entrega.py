@@ -919,5 +919,111 @@ r = run("add", "--agent", "dev", "--task", "fix-5", "--verdict", "DONE", ledger=
 check("the Arquivos globais globs are read as the gate reads them: the backticked value, never the prose after it",
       r.returncode == 0, r.stderr)
 
+
+# A delivery whose branch is already in the base branch: status says to open the next one, not to run the gate, and the
+# files the base branch received after the full qa are never the delivery's
+landed = tempfile.mkdtemp(prefix="ledger_landed_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base"), ("checkout", "-q", "-b", "feat/landed")):
+    git(landed, *args)
+landed_base = git(landed, "rev-parse", "HEAD")
+open(os.path.join(landed, "a.txt"), "w").write("a\n")
+git(landed, "add", "a.txt")
+git(landed, "commit", "-q", "-m", "the delivery")
+landed_head = git(landed, "rev-parse", "HEAD")
+LANDED = os.path.join(landed, ".superpowers", "ledger.jsonl")
+os.makedirs(os.path.dirname(LANDED))
+with open(LANDED, "w", encoding="utf-8", newline="\n") as handle:
+    for entry in ({"type": "start", "slug": "landed", "base": landed_base, "base_ref": "main", "branch": "feat/landed"},
+                  {"type": "run", "agent": "dev", "task": "T1", "verdict": "DONE", "open": 0, "head": landed_head},
+                  {"type": "run", "agent": "reviewer", "task": "", "verdict": "PASS", "open": 0, "head": landed_head},
+                  {"type": "run", "agent": "qa", "task": "", "verdict": "PASS", "open": 0, "head": landed_head,
+                   "full": True},
+                  {"type": "gate", "verdict": "READY", "failed": []}):
+        handle.write(json.dumps({"summary": "", "at": "2026-11-01T10:00:00+00:00", **entry}) + "\n")
+git(landed, "checkout", "-q", "main")
+open(os.path.join(landed, "b.txt"), "w").write("b\n")
+git(landed, "add", "b.txt")
+git(landed, "commit", "-q", "-m", "another delivery on main")
+got = json.loads(run("status", "--json", ledger=LANDED, cwd=landed).stdout)
+check("the ledger's folder on main, the delivery not merged: no integrated, and the full qa compares the delivery's head, "
+      "not main's", got.get("integrated") is None and got["after_full_qa"] is None, (got.get("integrated"),
+                                                                                   got["after_full_qa"]))
+git(landed, "merge", "-q", "--no-ff", "-m", "merge", "feat/landed")
+open(os.path.join(landed, "c.txt"), "w").write("c\n")
+git(landed, "add", "c.txt")
+git(landed, "commit", "-q", "-m", "main moves on")
+got = json.loads(run("status", "--json", ledger=LANDED, cwd=landed).stdout)
+text = run("status", ledger=LANDED, cwd=landed).stdout
+check("a READY delivery whose head is in its base branch is integrated, and nothing changed after its full qa",
+      got.get("integrated") == "main" and got["after_full_qa"] is None, (got.get("integrated"), got["after_full_qa"]))
+check("the text of an integrated delivery opens with the next delivery, not the gate",
+      text.splitlines()[0].startswith("next step: integrated into main") and "start --slug" in text.splitlines()[0]
+      and "the gate" not in text.splitlines()[0], text)
+with open(LANDED, "a", encoding="utf-8", newline="\n") as handle:
+    handle.write(json.dumps({"type": "gate", "verdict": "NOT READY", "failed": ["Ledger"], "at": "2026-11-01T11:00:00+00:00"})
+                 + "\n")
+check("the latest gate NOT READY: no integrated, whatever the branch holds",
+      json.loads(run("status", "--json", ledger=LANDED, cwd=landed).stdout).get("integrated") is None)
+
+
+def landed_ledger(name, start, tail, cwd):
+    """A ledger beside the landed repo: a start, a dev, reviewer and full qa at the given head, then the tail entries."""
+    path = os.path.join(cwd, ".superpowers", f"{name}.jsonl")
+    head = start.pop("head")
+    rows = [{"type": "start", "slug": name, "base": landed_base, **start},
+            {"type": "run", "agent": "dev", "task": "T1", "verdict": "DONE", "open": 0, "head": head},
+            {"type": "run", "agent": "reviewer", "task": "", "verdict": "PASS", "open": 0, "head": head},
+            {"type": "run", "agent": "qa", "task": "", "verdict": "PASS", "open": 0, "head": head, "full": True}] + tail
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        for entry in rows:
+            handle.write(json.dumps({"summary": "", "at": "2026-11-01T10:00:00+00:00", **entry}) + "\n")
+    return json.loads(run("status", "--json", ledger=path, cwd=cwd).stdout)
+
+
+READY = {"type": "gate", "verdict": "READY", "failed": []}
+main_head = git(landed, "rev-parse", "main")
+got = landed_ledger("on-main", {"branch": "main", "head": main_head}, [READY], landed)
+check("a delivery worked on the base branch itself is never integrated", got.get("integrated") is None, got.get("integrated"))
+got = landed_ledger("stale", {"base_ref": "main", "branch": "feat/landed", "head": landed_head},
+                    [READY, {"type": "run", "agent": "dev", "task": "fix-1", "verdict": "DONE", "open": 0,
+                             "head": landed_head}], landed)
+check("a run after the READY gate: no integrated, the fix still goes through its steps",
+      got.get("integrated") is None and got["pending"], (got.get("integrated"), got["pending"]))
+git(landed, "checkout", "-q", "-b", "feat/later", "main")
+open(os.path.join(landed, "d.txt"), "w").write("d\n")
+git(landed, "add", "d.txt")
+git(landed, "commit", "-q", "-m", "a commit with no run")
+later_head = git(landed, "rev-parse", "HEAD")
+git(landed, "checkout", "-q", "main")
+got = landed_ledger("later", {"base_ref": "main", "branch": "feat/later", "head": main_head}, [READY], landed)
+check("the branch got a commit after the merge: no integrated", got.get("integrated") is None, got.get("integrated"))
+git(landed, "checkout", "-q", "-b", "feat/squash", "main")
+open(os.path.join(landed, "e.txt"), "w").write("e\n")
+git(landed, "add", "e.txt")
+git(landed, "commit", "-q", "-m", "squashed away")
+squash_head = git(landed, "rev-parse", "HEAD")
+git(landed, "checkout", "-q", "main")
+git(landed, "merge", "-q", "--squash", "feat/squash")
+git(landed, "commit", "-q", "-m", "squash")
+git(landed, "branch", "-q", "-D", "feat/squash")
+open(os.path.join(landed, "f.txt"), "w").write("f\n")
+git(landed, "add", "f.txt")
+git(landed, "commit", "-q", "-m", "main moves on again")
+got = landed_ledger("squash", {"base_ref": "main", "branch": "feat/squash", "head": squash_head}, [READY], landed)
+check("squash-merged and its branch deleted after a READY gate: integrated, and main's files are not the delivery's",
+      got.get("integrated") == "main" and got["after_full_qa"] is None, (got.get("integrated"), got["after_full_qa"]))
+git(landed, "checkout", "-q", "-b", "feat/remote", "main")
+open(os.path.join(landed, "g.txt"), "w").write("g\n")
+git(landed, "add", "g.txt")
+git(landed, "commit", "-q", "-m", "merged on the remote")
+remote_head = git(landed, "rev-parse", "HEAD")
+git(landed, "checkout", "-q", "--detach", "main")
+git(landed, "merge", "-q", "--no-ff", "-m", "pull request", "feat/remote")
+git(landed, "update-ref", "refs/remotes/origin/main", "HEAD")
+git(landed, "checkout", "-q", "main")
+got = landed_ledger("remote", {"base_ref": "main", "branch": "feat/remote", "head": remote_head}, [READY], landed)
+check("merged on the remote and fetched, not pulled: integrated", got.get("integrated") == "main", got.get("integrated"))
+
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)
