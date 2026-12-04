@@ -13,6 +13,7 @@ Watches, from the plugin's own repository, how the installed plugin behaves in t
    - Its `avisos` (`half-update`, `version X (hub Y)`, `ledger unreadable`, `check failed`) are problems.
    - With a delivery, run `ledger.py status` in the project folder, from the plugin version it uses: `git -C <pasta> config foreman.home`, then `skills/manager/ledger.py` under it; unset or gone, this repository's `plugins/foreman/skills/manager/ledger.py`, and say which ran. It gives the alarms the hub's summary leaves out (heartbeat, disk, a repeated step).
    - Read the lines of `.superpowers/ledger*.jsonl` whose `at` is after `desde`: each run with `agent`, `task`, `verdict`, `seconds`, `from_agent`, `measured_to`.
+   - A delivery archived since `desde` (a new `ledger-<slug>.jsonl`): `ledger.py history <pasta>/.superpowers` gives its version's line beside the previous version's; read each "Número:" of that version in `plugins/foreman/UPGRADING.md` against them, and a rule whose number did not move in two deliveries is a problem.
 4. **What counts as a problem**, each with its evidence (project, ledger line, command output) and a key (project, kind, and the run's `at` or the alarm's first words):
    - an error or traceback of a plugin script, or a refusal that says the plugin's own rule cannot be followed;
    - a run whose `seconds` is far above its work: hours for an agent resumed by `SendMessage`, or above the gap between its `measured_to` and the previous `measured_to` of the same `from_agent`;

@@ -159,11 +159,15 @@ export function rowText(row) {
 // One line naming everything the delivery needs from the user right now, or null: the gate ready, the manager asking
 // or stopping, and the VALIDAR items. It is also the key of the notification, and holds nothing but those needs: a
 // new need changes the text, while the delivery going economical or paused does not notify again.
+// A delivery already in its base branch waits for the next one to start; one past its steps, for the gate.
+const finish = (r) => r.integrated ? `integrada em ${r.integrated}: abrir a próxima entrega`
+  : r.ready_for_gate ? 'pronto para o gate' : null
+
 export function waitsForYou(r) {
   if (!r) return null
   const ids = waiting(r).map((item) => item.id)
   const asked = (r.steps || []).filter((step) => step.step === 'ask' || step.step === 'stop').map((step) => said(step))
-  const parts = [...(r.ready_for_gate ? ['pronto para o gate'] : []), ...asked,
+  const parts = [...(finish(r) ? [finish(r)] : []), ...asked,
                  ...(ids.length ? [`${ids.length === 1 ? '1 decisão espera' : `${ids.length} decisões esperam`} você `
                                    + `(${listed(ids)})`] : [])]
   return parts.length ? listed(parts) : null
@@ -205,7 +209,7 @@ export function bandRows(r, now, columns = Infinity) {
       : { text: `✗ ${AGENT[agent]} reprovou, ${plural(verdict.open, 'aberto', 'abertos')}`, tone: 'failed' })
   }
   const wait = r.usage && r.usage.wait
-  if (r.ready_for_gate) current.push({ text: '✓ pronto para o gate', tone: 'ready' })
+  if (finish(r)) current.push({ text: `✓ ${finish(r)}`, tone: 'ready' })
   else if (steps.length || wait) {
     const decide = steps.filter((step) => step.step === 'decide').map((step) => step.id)
     const left = steps.filter((step) => step.step === 'leftover').length
@@ -301,7 +305,7 @@ export function paneLines(r, fronts, now, failure = null) {
     section('Feito neste ciclo:', (r.runs || []).map((run) => `- ${done(run)}`))
     const steps = r.steps || []
     const yours = steps.filter((step) => step.step === 'ask' || step.step === 'stop')
-    if (r.ready_for_gate) lines.push('Pronta para o gate.', '')
+    if (finish(r)) lines.push(r.integrated ? `Integrada em ${r.integrated}: abrir a próxima entrega.` : 'Pronta para o gate.', '')
     else {
       section('A seguir:', [...(r.usage && r.usage.wait ? [`- ${waitText(r.usage.wait)}`] : []),
                             ...steps.filter((step) => !yours.includes(step)).map((step) => `- ${said(step)}`)])
@@ -326,7 +330,8 @@ export function paneLines(r, fronts, now, failure = null) {
   section('Outras frentes:', fronts.map((front) => {
     const flying = Object.keys(front.report.dispatched || {}).length
     return `- ${front.name}: ${title({ ...front.report, autonomous: false })}: ${flying} rodando, ` +
-      (front.report.ready_for_gate ? 'pronto para o gate' : plural((front.report.steps || []).length, 'pendente', 'pendentes'))
+      (front.report.integrated ? `integrada em ${front.report.integrated}`
+        : front.report.ready_for_gate ? 'pronto para o gate' : plural((front.report.steps || []).length, 'pendente', 'pendentes'))
   }))
   while (lines.length && lines[lines.length - 1] === '') lines.pop()
   return lines
