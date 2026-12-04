@@ -140,7 +140,8 @@ reports/<slug>/<agent>-<id>.md beside the ledger and kept as the run's --report,
 lost in a compaction is still on disk; with no transcript it is refused, naming --report. Given with --report (a
 design review written beside qa's report), it still saves and measures, and the run keeps the --report file. It
 also measures the run from that transcript, as the completion notification counts it (from its first to its last
-timestamp, and the four
+timestamp, after the last one measured by the previous run naming that agent when it was resumed, kept as the
+run's from_agent and measured_to, and the four
 token counts of its last message with usage), unless --seconds or --tokens is given; a dev run takes it for that
 alone (the dev's report is checked before integrating, never saved), and with no transcript it is refused, naming
 --seconds; a qa --report must hold the
@@ -672,24 +673,31 @@ def last_report(path):
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
-def transcript_measure(path):
-    """(seconds, tokens) of a finished subagent, as its completion notification counts them: from its first to its
-    last timestamp, and the four token counts of its last message with usage; each None when the transcript lacks
-    it. An agent resumed later counts the wait between its turns too."""
+def moment_of(stamp):
+    try:
+        moment = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
+def transcript_measure(path, since=None):
+    """(seconds, tokens, last) of a finished subagent, as its completion notification counts them: from its first to
+    its last timestamp after since (the last one the previous run of a resumed agent measured), the four token counts
+    of its last message with usage after since, and that last timestamp; each None when the transcript lacks it."""
     stamps, usage = [], None
     for stamp, message in transcript_messages(path):
-        try:
-            moment = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        except (AttributeError, TypeError, ValueError):
-            moment = None
+        moment = moment_of(stamp)
+        if since and (not moment or moment <= since):
+            continue
         if moment:
-            stamps.append(moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc))
+            stamps.append(moment)
         if isinstance(message.get("usage"), dict):
             usage = message["usage"]
     span = round((max(stamps) - min(stamps)).total_seconds()) if len(stamps) > 1 else None
     tokens = sum(value for key in TOKEN_FIELDS if isinstance(value := usage.get(key), int)
                  and not isinstance(value, bool) and value > 0) if usage else None
-    return span or None, tokens or None
+    return span or None, tokens or None, max(stamps).isoformat() if stamps else None
 
 
 def save_agent_report(args, entries, path):
@@ -1317,7 +1325,10 @@ def add(args):
         if args.agent != "dev":
             saved = save_agent_report(args, entries, found)
             args.report = args.report or saved
-        span, used = transcript_measure(found)
+        args.from_agent = args.from_agent.removeprefix("agent-")
+        earlier = [entry for entry in entries if entry["type"] == "run" and entry.get("from_agent") == args.from_agent]
+        span, used, args.measured_to = transcript_measure(found, max(
+            (moment_of(entry.get("measured_to") or entry["at"]) for entry in earlier), default=None))
         args.seconds = str(span) if args.seconds is None and span else args.seconds
         args.tokens = used if args.tokens is None and used else args.tokens
     named = git_head(args.head, args.ledger) if args.head else None
@@ -1373,6 +1384,10 @@ def add(args):
              "head": named or delivery_head(entries, args.ledger) or ""}
     if later:
         entry["after"] = later
+    if args.from_agent:
+        entry["from_agent"] = args.from_agent
+        if args.measured_to:
+            entry["measured_to"] = args.measured_to
     if args.report:
         entry["report"] = args.report
     if args.report and args.agent == "qa":
