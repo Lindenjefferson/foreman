@@ -3743,5 +3743,62 @@ check("--interface-ran and --interface-skipped are exclusive", r.returncode != 0
 r = run("add", "--agent", "qa", "--verdict", "PASS", "--interface-ran", "5m", ledger=YIELD)
 check("--interface-ran is refused on a qa run", r.returncode != 0 and "--interface-ran" in r.stderr, r.stderr)
 
+# With "Interface no qa final: sim", a fix that touches a global file is run on the interface by its own dev: the add
+# says how (--interface-ran or --interface-skipped), so no try reaches the device only at the next qa round
+wide_dir = tempfile.mkdtemp(prefix="ledger_wide_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=wide_dir, check=True, capture_output=True)
+
+
+def wide_commit(path, final_only=True):
+    with open(os.path.join(wide_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Verificação de interface: `npx maestro test e2e/`\n"
+                     "- Arquivos globais (globs dos arquivos que toda tela herda: tema, navegação): `src/ui/** app.json`\n"
+                     + ("- Interface no qa final: sim\n" if final_only else "") + "\n## Outra\n")
+    os.makedirs(os.path.dirname(os.path.join(wide_dir, path)) or wide_dir, exist_ok=True)
+    with open(os.path.join(wide_dir, path), "a", encoding="utf-8") as handle:
+        handle.write("x\n")
+    for args in (("add", "-A"), ("commit", "-q", "-m", f"change {path}")):
+        subprocess.run(["git", *args], cwd=wide_dir, check=True, capture_output=True)
+
+
+WIDE = os.path.join(wide_dir, ".superpowers", "ledger.jsonl")
+wide_commit("README.md")
+run("start", "--slug", "wide", ledger=WIDE, cwd=wide_dir)
+wide_commit("src/ui/partes.tsx")
+r = run("add", "--agent", "dev", "--task", "T1", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("a planned task that touches a global file is not asked for the interface (its Global: mark decides)",
+      r.returncode == 0, r.stderr)
+wide_commit("src/ui/partes.tsx")
+r = run("add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("with Interface no qa final, a fix that touches a global file needs --interface-ran or --interface-skipped",
+      r.returncode != 0 and "--interface-ran" in r.stderr and "src/ui/partes.tsx" in r.stderr, (r.returncode, r.stderr))
+r = run("add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE", "--interface-ran", "9m", ledger=WIDE,
+        cwd=wide_dir)
+check("the same fix with --interface-ran is added", r.returncode == 0, r.stderr)
+wide_commit("src/dados.ts")
+r = run("add", "--agent", "dev", "--task", "fix-2", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("a fix that touches no global file is added with no interface flag", r.returncode == 0, r.stderr)
+wide_commit("app.json", final_only=False)
+r = run("add", "--agent", "dev", "--task", "fix-3", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("without Interface no qa final, the fix's dev already runs its flows and no flag is asked",
+      r.returncode == 0, r.stderr)
+wide_commit("src/ui/navegação.tsx")
+r = run("add", "--agent", "dev", "--task", "fix-4", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("a global file with an accented name is seen (git quotes it unless told not to)",
+      r.returncode != 0 and "navegação.tsx" in r.stderr, (r.returncode, r.stderr))
+run("add", "--agent", "dev", "--task", "fix-4", "--verdict", "DONE", "--interface-skipped", ledger=WIDE, cwd=wide_dir)
+with open(os.path.join(wide_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Arquivos globais: `src/ui/**` README.md e o resto\n"
+                 "- Interface no qa final: sim\n")
+with open(os.path.join(wide_dir, "README.md"), "a", encoding="utf-8") as handle:
+    handle.write("y\n")
+for args in (("add", "-A"), ("commit", "-q", "-m", "readme")):
+    subprocess.run(["git", *args], cwd=wide_dir, check=True, capture_output=True)
+r = run("add", "--agent", "dev", "--task", "fix-5", "--verdict", "DONE", ledger=WIDE, cwd=wide_dir)
+check("the Arquivos globais globs are read as the gate reads them: the backticked value, never the prose after it",
+      r.returncode == 0, r.stderr)
+
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)
