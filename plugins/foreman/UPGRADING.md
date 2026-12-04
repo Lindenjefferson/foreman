@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.23.1 — o agente retomado medido uma vez
+
+- **Agente retomado conta de novo o tempo das execuções anteriores** (defeito): o `add --from-agent` media do primeiro ao último registro do transcript, então cada retomada do mesmo agente contava outra vez as execuções anteriores e a pausa entre elas. Num projeto do autor (foreman 1.22.0), uma tarefa pausada duas vezes somou cerca de 12 h no ledger para uns 35 min de trabalho. O run passa a guardar `from_agent` e `measured_to` (o último registro que mediu), e o `add` seguinte do mesmo agente mede o tempo e os tokens só do que veio depois desse registro; um `add` repetido sem retomada fica sem medida, em vez de repetir a anterior. Número: horas por agente e `median_task_seconds` das tarefas retomadas.
+
+**Ao atualizar:** nada muda. Um ledger anterior segue legível; os runs dele, sem `from_agent`, ficam com a medida que tinham.
+
 ## 1.23.0 — o conserto de arquivo global visto no aparelho
 
 Pelo pedido de um app do autor (foreman 1.21.0): depois do `qa` completo, quatro `fix-N` seguidas mexeram no layout de um componente compartilhado, com testes de estilo verdes. Cada tentativa só chegou ao aparelho no `qa` seguinte, três vezes, cerca de 1 h 30 cada.
