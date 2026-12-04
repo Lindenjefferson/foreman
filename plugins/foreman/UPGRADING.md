@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.24.2 — o aviso de disco lembra que o disco é da máquina
+
+- **Aviso de disco culpava o projeto pelo que outro gastou** (defeito, decisão do dono; dois projetos do autor no mesmo disco, foreman 1.23.1): o espaço livre de um site caiu 23 GB numa tarde sem nenhuma execução dele, enquanto um app no mesmo disco fazia builds de publicação. O aviso mandava procurar o que a verificação do próprio site gravava fora da worktree. Agora ele diz que o espaço livre é o da máquina, para conferir antes se outro projeto cresceu, e nomeia entre eles os que têm reserva de memória ativa (um sem reserva também pode crescer). Número: horas gastas procurando no projeto errado depois de um aviso de disco (meta 0).
+
+**Ao atualizar:** nada muda.
+
 ## 1.24.1 — o aviso do heartbeat aponta o prompt do job
 
 - **Heartbeat sem `--tick` passava por vivo** (defeito, pelo relato de um app do autor, foreman 1.23.1): o job de heartbeat existia, mas o prompt dele rodava `status` sem `--tick`, e o ledger ficou mais de 13 h sem tick no modo autônomo. O aviso do `status` mandava conferir o job no `CronList`, que o mostrava vivo, e a causa só apareceu lendo o prompt. Agora o aviso pede também para conferir se o prompt do job roda `status --tick` e, se não rodar, apagar o job (`CronDelete`) e criá-lo de novo. Número: horas sem tick no modo autônomo com o job vivo (meta 0).

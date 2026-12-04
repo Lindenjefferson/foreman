@@ -2715,6 +2715,34 @@ check("a drop since the highest reading larger than the copies in flight (at lea
       "pointing at what verification writes outside the worktree",
       disk_of(state).get("dropped_gb") == 10 and "outside the worktree" in (disk_of(state).get("warning") or "")
       and "disk:" in text, (disk_of(state), text))
+check("the disk warning says the free disk is the machine's, so another project may have used it",
+      "the machine's" in (disk_of(state).get("warning") or ""), disk_of(state))
+machine_file = os.environ["FOREMAN_MEMORIA"]
+sys.path.insert(0, os.path.dirname(LEDGER))
+import memoria as memoria_module  # noqa: E402  the key the ledger gives this project
+memoria_of_disk = memoria_module.key(disk_root)
+os.makedirs(os.path.dirname(machine_file), exist_ok=True)
+saved_machine = open(machine_file, encoding="utf-8").read() if os.path.exists(machine_file) else None
+fresh = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+with open(machine_file, "w", encoding="utf-8") as handle:
+    json.dump({"reservas": [{"projeto": "c:/outro", "nome": "outro-app", "rotulo": "build", "gb": 4, "desde": fresh,
+                             "renovada": fresh},
+                            {"projeto": memoria_of_disk, "nome": "este-projeto", "rotulo": "T1", "gb": 4,
+                             "desde": fresh, "renovada": fresh}], "pedidos": [], "prioridades": {}}, handle)
+state, text = disk_at("89")
+check("the disk warning names the other projects that hold memory on this machine, to check before this one",
+      "outro-app" in (disk_of(state).get("warning") or "") and "outro-app" in text
+      and "este-projeto" not in (disk_of(state).get("warning") or ""), (disk_of(state), text))
+with open(machine_file, "w", encoding="utf-8") as handle:
+    handle.write("{broken")
+state, _ = disk_at("88")
+check("an unreadable machine file still gives the disk warning, with no names",
+      "the machine's" in (disk_of(state).get("warning") or "") and "among them" not in disk_of(state)["warning"],
+      disk_of(state))
+if saved_machine is None:
+    os.remove(machine_file)
+else:
+    open(machine_file, "w", encoding="utf-8").write(saved_machine)
 check("the disk warning is advice, never pending", not any("disk" in item for item in state.get("pending", [])), state.get("pending", []))
 state, _ = disk_at("15")
 check("below the declared disk floor, status warns naming it", "floor 20" in (disk_of(state).get("warning") or ""),
