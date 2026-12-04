@@ -2,6 +2,7 @@ import json, os, shutil, subprocess, sys, tempfile
 
 HUB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub.py")
 os.environ["FOREMAN_MEMORIA"] = os.path.join(tempfile.mkdtemp(prefix="hub memoria "), "memoria.json")  # never the real machine file
+os.environ["FOREMAN_ABRIR"] = os.path.join(tempfile.mkdtemp(prefix="hub abrir "), "none.json")  # never the machine's
 results = []
 
 
@@ -991,6 +992,104 @@ write(mem, json.dumps({"reservas": [{"projeto": app_key, "nome": "app", "rotulo"
 r = run(m, "status", "--json", env=menv)
 d = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
 check("MEM text from the memory file is cleaned to one line", "\n" not in d["memoria"]["reservas"][0]["rotulo"], r.stdout)
+
+# CONTAS: an account opener of the machine (FOREMAN_ABRIR, default ~/.claude/foreman-abrir.json), optional
+k = root()
+pk = gitproj(k, "a")
+maq = os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="hub maquina ")), "foreman-abrir.json")
+cenv = {**os.environ, "FOREMAN_ABRIR": maq, "PATH": fake}
+r = run(k, "abrir", "--projeto", "a", "--conta", "edevize3", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS without the machine's opener, --conta changes nothing: the session opens in this account",
+      r.returncode == 0 and "wt.exe -w new" in r.stdout, out(r))
+check("CONTAS without it, status lists no accounts",
+      json.loads(run(k, "status", "--json", env=cenv).stdout).get("contas", "missing") is None)
+write(maq, json.dumps({"abrir": "opener {conta} {pasta} {nome}", "contas": ["pessoal", "edevize3"]}))
+r = run(k, "status", "--json", env=cenv)
+d = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+check("CONTAS status lists the accounts of the machine's opener", d.get("contas") == ["pessoal", "edevize3"], out(r))
+check("CONTAS the text status names the accounts", "accounts: pessoal, edevize3" in run(k, "status", env=cenv).stdout)
+r = run(k, "abrir", "--projeto", "a", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS an opener that takes {conta} and no account: refused naming the accounts", r.returncode == 1
+      and r.stderr.startswith("conta-needed") and "pessoal" in r.stderr and "edevize3" in r.stderr, out(r))
+r = run(k, "abrir", "--projeto", "a", "--conta", "Edevize3", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS --conta matches the accounts ignoring case and passes the listed name to the opener",
+      r.returncode == 0 and "opener edevize3 " in r.stdout and " a" in r.stdout, out(r))
+r = run(k, "abrir", "--projeto", "a", "--conta", "nope", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS an account the opener does not list is refused", r.returncode == 1
+      and r.stderr.startswith("unknown-account") and "pessoal" in r.stderr, out(r))
+run(k, "set", "--projeto", "a", "--conta", "pessoal", env=cenv)
+r = run(k, "abrir", "--projeto", "a", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS the project's registered account is used without --conta", r.returncode == 0
+      and "opener pessoal" in r.stdout, out(r))
+run(k, "set", "--projeto", "a", "--bg", "on", env=cenv)
+r = run(k, "abrir", "--projeto", "a", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS the machine's opener wins over bg, as a registered abrir does", "opener pessoal" in r.stdout
+      and "--bg" not in r.stdout, out(r))
+run(k, "set", "--abrir", "myopen {pasta}", env=cenv)
+r = run(k, "abrir", "--projeto", "a", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS the hub's own abrir wins over the machine's", "myopen" in r.stdout and "opener" not in r.stdout, out(r))
+k2 = root()
+gitproj(k2, "a")
+write(maq, json.dumps({"abrir": "opener '{pasta}'", "contas": ["pessoal"]}))
+r = run(k2, "abrir", "--projeto", "a", "--conta", "pessoal", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS a machine opener with a quoted placeholder is refused", r.returncode == 1
+      and r.stderr.startswith("usage"), out(r))
+with open(maq, "w", encoding="utf-8-sig") as f:  # PowerShell 5.1's Set-Content and Out-File write a BOM
+    f.write(json.dumps({"abrir": "opener {conta} {pasta}", "contas": ["pessoal"]}))
+r = run(k2, "abrir", "--projeto", "a", "--conta", "pessoal", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS an opener file with a BOM is read", r.returncode == 0 and "opener pessoal" in r.stdout, out(r))
+write(maq, "{broken")
+r = run(k2, "abrir", "--projeto", "a", "--conta", "pessoal", "--mostrar", sistema="nt", env=cenv)
+check("CONTAS --conta with an unreadable opener file is refused, never opened in this account",
+      r.returncode == 1 and r.stderr.startswith("bad-opener") and "foreman-abrir.json" in r.stderr, out(r))
+r = run(k2, "status", "--json", env=cenv)
+d = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+check("CONTAS an unreadable opener file is a warning, no accounts, and abrir works as without it",
+      r.returncode == 0 and d.get("contas", "missing") is None and any("foreman-abrir.json" in w for w in d["avisos"])
+      and "wt.exe" in run(k2, "abrir", "--projeto", "a", "--mostrar", sistema="nt", env=cenv).stdout, out(r))
+
+# VIGIA: a folder of the root with the vigiar-projetos skill (the plugin's own repository) is offered to watch
+v = root()
+gitproj(v, "a")
+d = json.loads(run(v, "status", "--json").stdout)
+check("VIGIA no folder with the skill: vigia is null", d.get("vigia", "missing") is None, d)
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA abrir --vigia with no such folder is refused", r.returncode == 1 and r.stderr.startswith("no-vigia"),
+      out(r))
+pv = os.path.join(v, "foreman")
+write(os.path.join(pv, ".claude", "skills", "vigiar-projetos", "SKILL.md"), "---\nname: vigiar-projetos\n---\n")
+d = json.loads(run(v, "status", "--json").stdout)
+check("VIGIA status names the folder that has the skill", d.get("vigia") == {"nome": "foreman", "pasta": pv}, d)
+check("VIGIA the text status names it", "plugin watch: foreman" in run(v, "status").stdout)
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA abrir --vigia opens that folder like a project", r.returncode == 0
+      and f"wt.exe -w new -d {pv} claude --permission-mode auto -n foreman" in r.stdout, out(r))
+write(maq, json.dumps({"abrir": "opener {conta} {pasta} {nome}", "contas": ["pessoal"]}))
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env=cenv)
+check("VIGIA with the account-switcher, the watch session also needs an account", r.returncode == 1
+      and r.stderr.startswith("conta-needed"), out(r))
+r = run(v, "abrir", "--vigia", "--conta", "pessoal", "--mostrar", sistema="nt", env=cenv)
+check("VIGIA abrir --vigia --conta opens it in that account", r.returncode == 0
+      and "opener pessoal" in r.stdout and "foreman" in r.stdout, out(r))
+run(v, "add", "--nome", "plugin", "--pasta", pv)
+run(v, "set", "--projeto", "plugin", "--conta", "pessoal")
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env=cenv)
+check("VIGIA a folder registered under another name keeps its registry entry", r.returncode == 0
+      and "opener pessoal" in r.stdout, out(r))
+run(v, "remove", "--projeto", "plugin")
+run(v, "set", "--vigia", "off")
+check("VIGIA set --vigia off hides it from status", json.loads(run(v, "status", "--json").stdout).get("vigia") is None)
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA turned off, abrir --vigia is refused", r.returncode == 1 and r.stderr.startswith("no-vigia"), out(r))
+run(v, "set", "--vigia", "on")
+write(os.path.join(pv, ".superpowers", "atualizar.json"), "{}")
+r = run(v, "abrir", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA a half update in its folder is refused like a project's", r.returncode == 1
+      and r.stderr.startswith("half-update"), out(r))
+r = run(v, "abrir", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA abrir needs --projeto or --vigia", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
+r = run(v, "abrir", "--projeto", "a", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
+check("VIGIA --projeto and --vigia exclude each other", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
 
 failed = results.count(False)
 print(("ALL PASS" if not failed else "FAILED") + f" ({len(results) - failed}/{len(results)})")
