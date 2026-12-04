@@ -75,14 +75,14 @@ O `kickoff` prepara o projeto uma vez. A cada pedido, o `manager` dimensiona o t
 ## Testar e validar
 
 ```bash
-for t in plugins/foreman/hooks/tests/test_*.py plugins/foreman/skills/*/tests/test_*.py; do sh plugins/foreman/hooks/python.sh "$t"; done
+out=$(mktemp -d); for t in plugins/foreman/hooks/tests/test_*.py plugins/foreman/skills/*/tests/test_*.py; do sh plugins/foreman/hooks/python.sh "$t" > "$out/$(basename "$t").log" 2>&1 & done; wait; tail -qn1 "$out"/*.log; ! grep -L "^ALL PASS" "$out"/*.log | grep .
 (cd plugins/foreman && claude plugin test)
 claude plugin validate plugins/foreman
 claude plugin validate .
 sh plugins/foreman/hooks/python.sh plugins/foreman/hooks/pre-commit-secret-scan.py --range main..HEAD
 ```
 
-Cada arquivo de teste Python roda sozinho com o Python 3 (sem pytest) e imprime `ALL PASS`; o `claude plugin test` roda os testes `.test.ts` do mod. Cada um sai com código diferente de zero quando um assert falha; o último varre cada commit da branch, como o gate faz nos projetos, e pega o que entrou com o hook pulado. Rode os cinco antes de abrir o PR. Não há CI: os testes rodam só localmente, porque o que o CI pegava (as suítes no Windows e o `validate`) os comandos acima pegam aqui.
+Cada arquivo de teste Python roda sozinho com o Python 3 (sem pytest) e imprime `ALL PASS`, e o laço os roda em paralelo, com a saída de cada um num log e o nome de cada um que falhou no fim; as suítes do `ledger.py` são vários `test_ledger*.py`, um por área, com o que é comum em `ledger_testlib.py`, para o teste primeiro rodar só a da área em poucos minutos; o `claude plugin test` roda os testes `.test.ts` do mod. Cada um sai com código diferente de zero quando um assert falha; o último varre cada commit da branch, como o gate faz nos projetos, e pega o que entrou com o hook pulado. Rode os cinco antes de abrir o PR. Não há CI: os testes rodam só localmente, porque o que o CI pegava (as suítes no Windows e o `validate`) os comandos acima pegam aqui.
 
 Num clone novo, instale aqui o mesmo `pre-commit` que o `kickoff` instala em qualquer projeto (a premissa "o plugin não entrega o que não cumpre"), porque um hook mora em `.git/hooks` e não viaja no clone: `sh plugins/foreman/hooks/python.sh plugins/foreman/hooks/pre-commit-secret-scan.py --install-pre-commit`. Ele lê só linhas adicionadas, então os fixtures de teste já commitados não barram nada; um commit que adicione linha parecida com segredo é barrado com o fingerprint, e só o dono assina o `.foreman-secrets-allow`. As regras de permissão que o kickoff escreve em qualquer projeto valem aqui também, em `.claude/settings.json`: o `deny` do `--no-verify`, do `core.hooksPath`, do `sudo`, do force push e da edição da allowlist; o push da branch principal pergunta pelo `bash-guard.py`.
 
