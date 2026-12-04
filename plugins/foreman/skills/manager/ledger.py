@@ -447,8 +447,9 @@ Free disk
 status --json gives disk: {free_gb, high_gb, dropped_gb, floor_gb, allowed_gb, warning}, or null when the free disk is
 unknown (FOREMAN_CAPACITY_DISK_GB overrides it, as in capacity). high_gb is the delivery's highest reading, kept in
 disk.json beside the ledger (a new slug starts over); warning names a free disk below the "Disco livre mínimo" line of
-CLAUDE.local.md, or a drop from high_gb larger than the claims in flight (at least one) times the disk peak, pointing
-at what verification writes outside the worktree and at leftover copies. It is advice, never pending, like usage.
+CLAUDE.local.md, or a drop from high_gb larger than the claims in flight (at least one) times the disk peak. The free
+disk is the machine's, so the warning first names the other projects that hold memory on it now (memoria.py), to check
+whether one of them grew, then points at what verification writes outside the worktree and at leftover copies. It is advice, never pending, like usage.
 The warning then asks for ledger.py footprint, shown to the user with what can go and deleted only on their yes, or,
 with nothing declared, says where to declare it; status itself never measures, so it stays fast in hooks and the mod.
 
@@ -3079,7 +3080,17 @@ def disk_watch(entries, ledger, held):
         warning = (f"{dropped:g} GB less than the delivery's highest ({high:g}), more than {allowed:g} for "
                    f"{max(len(held), 1)} cop{'y' if max(len(held), 1) == 1 else 'ies'}")
     if warning:
-        warning += (": look for what verification writes outside the worktree (a tool's temporary folder, test "
+        try:
+            machine = memoria.load()
+            mine = memoria_key(ledger)
+            busy = sorted({" ".join(str(item["nome"]).split())[:60] for item in machine["reservas"] + machine["pedidos"]
+                           if item.get("projeto") != mine and item.get("nome")})
+        except (memoria.Corrupt, OSError):
+            busy = []
+        warning += (": the free disk is the machine's, so first check whether another project on it grew meanwhile"
+                    + (f" (among them {', '.join(busy)}, holding memory now; one with no reservation can grow too)"
+                       if busy else "")
+                    + "; then look for what verification writes outside the worktree (a tool's temporary folder, test "
                     "output) and for leftover copies; "
                     + ("run ledger.py footprint, show the user what the project leaves on this machine and propose "
                        "what can go (a snapshot never read, a worktree already integrated, a finished delivery's stack, "
