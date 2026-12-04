@@ -2965,6 +2965,9 @@ open(os.path.join(repo, TRACE), "w", encoding="utf-8", newline="\n").write("\n".
 beat = status(TRACE)["heartbeat"]
 check("autonomous, no tick for over 30 minutes: status names the silence and the CronList check",
       beat and beat["minutes"] >= 90 and "CronList" in run("status", ledger=TRACE).stdout, beat)
+check("the heartbeat warning also asks whether a live job's prompt runs status --tick (a job without it leaves "
+      "no tick while it looks alive)", "--tick" in run("status", ledger=TRACE).stdout
+      and "CronDelete" in run("status", ledger=TRACE).stdout, run("status", ledger=TRACE).stdout)
 run("pause", "--text", "night over: morning summary", ledger=TRACE)
 check("a paused delivery gives no heartbeat warning (the night over deletes the heartbeat)",
       status(TRACE)["heartbeat"] is None and "CronList" not in run("status", ledger=TRACE).stdout,

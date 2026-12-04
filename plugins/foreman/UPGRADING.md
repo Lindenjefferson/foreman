@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.24.1 — o aviso do heartbeat aponta o prompt do job
+
+- **Heartbeat sem `--tick` passava por vivo** (defeito, pelo relato de um app do autor, foreman 1.23.1): o job de heartbeat existia, mas o prompt dele rodava `status` sem `--tick`, e o ledger ficou mais de 13 h sem tick no modo autônomo. O aviso do `status` mandava conferir o job no `CronList`, que o mostrava vivo, e a causa só apareceu lendo o prompt. Agora o aviso pede também para conferir se o prompt do job roda `status --tick` e, se não rodar, apagar o job (`CronDelete`) e criá-lo de novo. Número: horas sem tick no modo autônomo com o job vivo (meta 0).
+
+**Ao atualizar:** nada muda.
+
 ## 1.24.0 — o hub abre cada projeto numa conta e oferece a vigia do plugin
 
 Pedidos do dono, depois de um dia em que só uma sessão do foreman olhando os projetos pegou a medida em dobro da 1.23.1 e um heartbeat parado.

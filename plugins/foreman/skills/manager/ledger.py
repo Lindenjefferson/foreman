@@ -263,7 +263,7 @@ read the same delivery head.
 
 status --tick, the heartbeat's call, also records a tick; in autonomous mode, status --json gives heartbeat: {minutes,
 since} once the latest tick (or the latest mode entry, before the first tick) is over 30 minutes old, else null, and
-the text says to check the heartbeat with CronList; never while the delivery is paused (the night over deletes the
+the text says to check the heartbeat with CronList, and that its prompt runs status --tick; never while the delivery is paused (the night over deletes the
 heartbeat, and a resource pause waits on its background command), nor after a VALIDAR note newer than the latest tick
 with nothing in flight, nor while the security scan, which waits for the user, is a step (the delivery stopped for the
 user, and autonomous.md deletes the heartbeat). It is advice, never
@@ -2680,7 +2680,9 @@ def status(args):
             print(f"disk: {report['disk']['warning']}")
         if report["heartbeat"]:
             print(f"heartbeat: no tick for {report['heartbeat']['minutes']} min in autonomous mode (since "
-                  f"{report['heartbeat']['since']}): check the heartbeat job with CronList and create it if it is gone")
+                  f"{report['heartbeat']['since']}): check the heartbeat job with CronList and create it if it is gone, "
+                  "or delete it (CronDelete) and create it again if its prompt does not run status --tick (a job without "
+                  "it looks alive)")
         if report["after_full_qa"]:
             print(f"after the full qa at {report['full_qa']['head'][:7]}: {', '.join(report['after_full_qa'])} "
                   "changed, so the gate's Full suite asks for a qa re-run over them (--after-full, or the full qa again "
