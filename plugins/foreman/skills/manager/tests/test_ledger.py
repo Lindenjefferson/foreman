@@ -795,7 +795,8 @@ check("with no handback, --from-agent takes the agent's last text (the agent- pr
 r = run("add", "--agent", "reviewer", "--verdict", "PASS", "--from-agent", "zzz999", ledger=REPORTS)
 check("--from-agent with no transcript is refused, naming the fallback", r.returncode != 0
       and "--report" in r.stderr, r.stderr)
-r = run("add", "--agent", "dev", "--task", "T9", "--verdict", "DONE", "--from-agent", "a1b2c3", ledger=REPORTS)
+shutil.copy(os.path.join(transcripts, "agent-a1b2c3.jsonl"), os.path.join(transcripts, "agent-m1n2o3.jsonl"))
+r = run("add", "--agent", "dev", "--task", "T9", "--verdict", "DONE", "--from-agent", "m1n2o3", ledger=REPORTS)
 check("a dev run with --from-agent is only measured from its transcript: the dev's report is checked before "
       "integrating, never saved", r.returncode == 0 and last_run(REPORTS).get("agent") == "dev"
       and last_run(REPORTS).get("seconds") == 750 and "report" not in last_run(REPORTS)
@@ -812,6 +813,44 @@ check("--report with --from-agent keeps the manager's file as the run's report, 
       r.returncode == 0 and last_run(REPORTS).get("report") == REVIEW_REPORT and last_run(REPORTS).get("seconds") == 750
       and open(os.path.join(repo, ".superpowers/reports/reports/reviewer-j1k2l3.md"),
                encoding="utf-8").read().startswith("Verdict: FAIL"), (r.stderr, last_run(REPORTS)))
+
+
+def stamped(moment, text):
+    return {"type": "assistant", "timestamp": moment.isoformat().replace("+00:00", "Z"), "message": {
+        "role": "assistant", "content": [{"type": "text", "text": text}], "usage": {"output_tokens": 7}}}
+
+
+now = datetime.datetime.now(datetime.timezone.utc)
+resumed = os.path.join(transcripts, "agent-p1q2r3.jsonl")
+with open(resumed, "w", encoding="utf-8") as handle:
+    for minutes in (-180, -172):
+        handle.write(json.dumps(stamped(now + datetime.timedelta(minutes=minutes), "paused")) + "\n")
+r = run("add", "--agent", "dev", "--task", "T8", "--verdict", "BLOCKED", "--from-agent", "p1q2r3", ledger=REPORTS)
+check("the first run of an agent is measured from its first timestamp and keeps the agent's id",
+      r.returncode == 0 and last_run(REPORTS).get("seconds") == 480 and last_run(REPORTS).get("from_agent") == "p1q2r3",
+      (r.stderr, last_run(REPORTS)))
+with open(resumed, "a", encoding="utf-8") as handle:
+    for seconds in (5, 605):
+        handle.write(json.dumps(stamped(now + datetime.timedelta(seconds=seconds), "done")) + "\n")
+r = run("add", "--agent", "dev", "--task", "T8", "--verdict", "DONE", "--from-agent", "agent-p1q2r3", ledger=REPORTS)
+check("a resumed agent is measured only after the previous add of its run: neither the earlier runs nor the pause "
+      "count again", r.returncode == 0 and last_run(REPORTS).get("seconds") == 600, (r.stderr, last_run(REPORTS)))
+r = run("add", "--agent", "dev", "--task", "T7", "--verdict", "DONE", "--from-agent", "p1q2r3", ledger=REPORTS)
+check("an agent added again with nothing new in its transcript takes neither seconds nor the earlier run's tokens",
+      r.returncode == 0 and "seconds" not in last_run(REPORTS) and "tokens" not in last_run(REPORTS),
+      (r.stderr, last_run(REPORTS)))
+early = os.path.join(transcripts, "agent-s1t2u3.jsonl")
+with open(early, "w", encoding="utf-8") as handle:
+    for seconds in (-3600, 30):
+        handle.write(json.dumps(stamped(now + datetime.timedelta(seconds=seconds), "first")) + "\n")
+run("add", "--agent", "dev", "--task", "T6", "--verdict", "BLOCKED", "--from-agent", "s1t2u3", ledger=REPORTS)
+with open(early, "a", encoding="utf-8") as handle:
+    for seconds in (40, 100):
+        handle.write(json.dumps(stamped(now + datetime.timedelta(seconds=seconds), "second")) + "\n")
+r = run("add", "--agent", "dev", "--task", "T6", "--verdict", "DONE", "--from-agent", "s1t2u3", ledger=REPORTS)
+check("a resumed run starts after the last timestamp the previous run measured, not at its add (an agent resumed "
+      "before its paused run was added)", r.returncode == 0 and last_run(REPORTS).get("seconds") == 60,
+      (r.stderr, last_run(REPORTS)))
 del os.environ["CLAUDE_CONFIG_DIR"]
 add("dev", "DONE", "fix-1", ledger=REPORTS)
 check("a run without --report has no report key", "report" not in status(REPORTS)["runs"][0]
