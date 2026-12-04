@@ -4,6 +4,17 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.23.0 — o conserto de arquivo global visto no aparelho
+
+Pelo pedido de um app do autor (foreman 1.21.0): depois do `qa` completo, quatro `fix-N` seguidas mexeram no layout de um componente compartilhado, com testes de estilo verdes. Cada tentativa só chegou ao aparelho no `qa` seguinte, três vezes, cerca de 1 h 30 cada.
+
+- **Conserto de arquivo global roda a interface no `dev`** (melhoria, decisão do dono): com "Interface no qa final: sim", a `fix-N` que muda um arquivo da linha "Arquivos globais" roda, no próprio `dev`, os fluxos que falharam, no formato em que falharam, ou 2 ou 3 do que mudou quando nenhum falhou, como a tarefa `Global:`. O `add` dessa `fix-N` é recusado sem `--interface-ran` ou `--interface-skipped`. O `reviewer` marca como Important o teste que passaria sem a mudança que diz provar, como um estilo igual ao padrão da plataforma ou um critério de layout conferido onde nenhum layout roda. Número: rodadas de `qa` no aparelho depois do `qa` completo por defeito de layout (meta: 1).
+- **Depois do `qa` completo, todo Minor é adiado** (melhoria, decisão do dono): o passo 6 já adiava os Minors do `qa` completo. Agora vale também para os do `reviewer` de uma `fix-N` posterior, mesmo num arquivo que o conserto muda. Na entrega medida, um Minor de caso raro consertado no fim quebrou um caso comum. Número: `fix-N` nascidas de um Minor depois do `qa` completo (meta 0).
+
+O prompt cresceu duas orações (no `dev` e no `reviewer`). O passo 4.2 do manager perdeu a repetição da regra da tarefa `Global:`, que já está no `dev`.
+
+**Ao atualizar:** com "Interface no qa final: sim" e uma linha "Arquivos globais", o manager passa a dar `--interface-ran` ou `--interface-skipped` no `add` de cada `fix-N` que muda um arquivo global. Um ledger anterior segue legível. Contorno que sai, se o projeto o tiver: uma regra no `CLAUDE.md` ou no `docs/lessons.md` que mande o `dev` de um conserto de componente compartilhado rodar o aparelho, ou que adie Minor de layout depois do `qa` final.
+
 ## 1.22.0 — o tipo como ponto de partida, a interface medida
 
 Pela análise do Fable sobre os quatro projetos mais avançados do autor e as ideias de projeto do dono, com as boas práticas de cada tipo pesquisadas em fontes primárias (Fowler, Feathers, OWASP ASVS e MASVS, documentação do Android, Playwright, clig.dev, dbt). O tipo não prevê o custo: três apps Android vão de 2,4 a 47,5 min por passada completa e de 0,40 a 0,78 `fix-N` por tarefa, e o site custa quase o mesmo que o app mais caro. Por isso o tipo não vira chave de comportamento: as fatias de `checklists/` dizem o que conferir, e as linhas de projeto decididas por número dizem quando rodar a camada cara.

@@ -34,7 +34,7 @@ Os agentes (`dev`, `qa`) usam esta seção para rodar e verificar o projeto, e o
 - Depende de (cada sistema externo de que o projeto depende, o que usa dele e a versão ou o contrato, como tag, pacote ou URL; o `foreman` e as extensões de "Preparar uma máquina" são ferramentas de desenvolvimento já declaradas; o scanner de commits aceita o nome declarado aqui, e o `gate.py` avisa quando a linha muda): _(ou "nada")_
 - Tempo máximo de cada comando do gate, em minutos (padrão 15): _(número entre crases, só quando um comando passa disso)_
 - Verificação de interface (se houver tela): _(comando)_
-- Interface no qa final: _(sim quando cada passada da interface custa caro, como um emulador, e o `dev` raramente pega falha de tela: o `dev` e o `qa` do ciclo não a rodam, salvo o `dev` de uma tarefa `Global:`, que roda 2 ou 3 fluxos do que mudou, e só o `qa` final roda a suíte inteira; não, ou sem a linha, o `dev` roda os fluxos que a tarefa muda)_
+- Interface no qa final: _(sim quando cada passada da interface custa caro, como um emulador, e o `dev` raramente pega falha de tela: o `dev` e o `qa` do ciclo não a rodam, salvo o `dev` de uma tarefa `Global:`, que roda 2 ou 3 fluxos do que mudou, e o de uma `fix-N` que muda um arquivo de "Arquivos globais", que roda os fluxos que falharam (sem nenhum, 2 ou 3 do que mudou), e só o `qa` final roda a suíte inteira; não, ou sem a linha, o `dev` roda os fluxos que a tarefa muda)_
 - Servidor para a verificação de interface (o mesmo que o runner sobe, com as variáveis do ambiente de teste; quem sobe o servidor à mão usa este): _(comando)_
 - Migrations (aplicar/criar; se houver): _(comando)_
 

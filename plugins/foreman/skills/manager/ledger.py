@@ -96,7 +96,9 @@ counts the line from the start, so for it and for a line there from the start it
 cannot run it is a block to make ready, not a VALIDAR. add --interface-skipped on a dev run marks a task whose
 interface flows the dev did not run: its cycle closes only once a qa with --interface or --full came after it, and
 status names those tasks. With "Interface no qa final: sim" in the same Comandos section, no cycle asks for an
-interface run and --interface-skipped asks for nothing: the final full qa runs the interface. A cycle closed before the line appeared is never reopened (with
+interface run and --interface-skipped asks for nothing: the final full qa runs the interface. There, add refuses
+a fix-N dev run (DONE) whose own commits change a file of the "Arquivos globais" line with neither --interface-ran
+nor --interface-skipped: its dev runs the flows that failed, as a Global: task does. A cycle closed before the line appeared is never reopened (with
 none open, the next cycle needs it), and no cycle needs it once a qa ran it.
 
 The full suite runs once per delivery, at its final head (manager step 6), after what changes that head: once the
@@ -499,6 +501,7 @@ PARTIAL_REPORT_MINUTES = 90
 # a colon inside the label's parentheses is part of the label, as in gate.py's LABEL
 INTERFACE_LINE = re.compile(r"^- Verifica[çc][ãa]o de interface(?:[^:(\n]|\([^)\n]*\))*:[ \t]*(.*)$",
                             re.MULTILINE | re.IGNORECASE)
+GLOBAL_FILES_LINE = re.compile(r"^- Arquivos globais(?:[^:(\n]|\([^)\n]*\))*:[ \t]*(.*)$", re.MULTILINE | re.IGNORECASE)
 FINAL_ONLY_LINE = re.compile(r"^- Interface no qa final(?:[^:(\n]|\([^)\n]*\))*:[ \t]*(.*)$", re.MULTILINE | re.IGNORECASE)
 # Set by main from the project's CLAUDE.md: the cycle open when the line appears closes only once a qa ran it.
 NEEDS_INTERFACE = False
@@ -1238,8 +1241,8 @@ def git_ok(cwd, *args):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def task_diff(entries, task, head, ledger):
-    """The size of the task's own commits and, for a worktree, the tip it was measured at."""
+def task_range(entries, task, head, ledger):
+    """The task's own commits as (start, end, folder): its worktree's tip when it has one, else the delivery head."""
     held = claims(entries).get(task)
     if held and held.get("worktree") and os.path.isdir(held["worktree"]):
         tree, end = held["worktree"], tip(held)
@@ -1252,13 +1255,45 @@ def task_diff(entries, task, head, ledger):
         if start and end and stored and git_ok(tree, "merge-base", "--is-ancestor", stored[-1], end) is not None \
                 and git_ok(tree, "merge-base", "--is-ancestor", start, stored[-1]) is not None:
             start = stored[-1]
-        return diff_size(start, end, tree), end
+        return start, end, tree
     previous = [entry["head"] for entry in entries if entry["type"] == "run" and entry.get("head")]
     base = [entry.get("base") for entry in entries if entry["type"] == "start"]
     where = os.path.dirname(os.path.abspath(ledger))
     start = (held or {}).get("head") if held and not held.get("worktree") else None
-    return diff_size(start or (previous[-1] if previous else (base[-1] if base else None)), head,
-                     where if os.path.isdir(where) else None), None
+    return start or (previous[-1] if previous else (base[-1] if base else None)), head, \
+        where if os.path.isdir(where) else None
+
+
+def task_diff(entries, task, head, ledger):
+    """The size of the task's own commits and, for a worktree, the tip it was measured at."""
+    start, end, cwd = task_range(entries, task, head, ledger)
+    held = claims(entries).get(task)
+    return diff_size(start, end, cwd), (end if held and held.get("worktree") and os.path.isdir(held["worktree"])
+                                        else None)
+
+
+def global_files_unrun(entries, args, head):
+    """With "Interface no qa final: sim", the global files a fix's dev changed with no word on its interface run:
+    each try at a screen every other screen inherits would otherwise reach the device only at the next qa round."""
+    if (args.agent != "dev" or args.verdict not in DONE or not re.fullmatch(r"fix-\d+", args.task or "")
+            or not INTERFACE_AT_END or args.interface_ran or args.interface_skipped):
+        return []
+    value = re.match(r"`([^`]+)`", comandos_value(args.ledger, GLOBAL_FILES_LINE))  # as the gate reads it
+    globs = value.group(1).split() if value else []
+    start, end, cwd = task_range(entries, args.task, head, args.ledger)
+    try:
+        names = git_ok(cwd, "-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", start, end) \
+            if globs and start and end else None
+    except OSError:  # the worktree went away under the add
+        names = None
+    if not names:
+        return []
+    import gate  # the same glob reading as the gate's Full suite check
+    try:
+        patterns = [gate.glob_regex(pattern) for pattern in globs]
+    except re.error:
+        return names.splitlines()
+    return [name for name in names.splitlines() if any(pattern.fullmatch(name) for pattern in patterns)]
 
 
 def add(args):
@@ -1311,6 +1346,13 @@ def add(args):
         sys.exit("--interface-caught says the dev's interface run caught a failure: give --interface-ran too")
     if args.interface_ran and args.interface_skipped:
         sys.exit("--interface-ran and --interface-skipped exclude each other")
+    unrun = global_files_unrun(entries, args, named or delivery_head(entries, args.ledger) or "")
+    if unrun:
+        sys.exit(f"{args.task} changed global files ({', '.join(unrun)}) and, with \"Interface no qa final: sim\", "
+                 "its dev runs the flows that failed, in the format they failed in (none failed: 2 or 3 through what it "
+                 "changed, as a Global: task does): add it with "
+                 "--interface-ran <duration> from its Interface run: line, or --interface-skipped when it could not "
+                 "run here")
     blocking = args.critical + args.important
     if args.agent in ("reviewer", "qa") and (args.verdict == "FAIL") != (blocking > 0):
         sys.exit("FAIL needs open Critical/Important findings (--critical or --important > 0) and PASS none")
