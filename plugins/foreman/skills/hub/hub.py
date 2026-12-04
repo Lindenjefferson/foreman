@@ -7,14 +7,16 @@ Commands
   init                                                        creates <root>/.superpowers/hub.json
   status  [--json]                                            the projects, from the scan and the registry
   add     --nome <n> --pasta <p> [--conta <c>] [--abrir <cmd>]   registers a project outside the root
-  set     [--projeto <n>] [--conta <c>] [--abrir <cmd>] [--bg on|off]
-                                                              without --projeto: the global abrir and bg
+  set     [--projeto <n>] [--conta <c>] [--abrir <cmd>] [--bg on|off] [--vigia on|off]
+                                                              without --projeto: the global abrir and bg, and
+                                                              whether status offers the plugin watch
   remove  --projeto <n>                                       drops a registry entry
   set     --projeto <n> --prioridade <N>                      the project's memory priority (higher goes first)
   liberar --projeto <n> [--rotulo <r>]                        frees a memory reservation that a dead session left
   set     --projeto <n> --estado respondido                   the owner saw the project answer
   delegate --projeto <n> [--nao-entregue]                     stores the request (text on stdin, first 200 chars)
-  abrir   --projeto <n> [--mostrar]                           opens the project's session; --mostrar only prints
+  abrir   (--projeto <n> | --vigia) [--conta <c>] [--mostrar] opens the project's session, or the plugin watch's
+                                                              (vigia); --conta for this opening; --mostrar only prints
   claim   --sessao <id> [--espera <s>]                        makes the session the owner (dono) of the hub; only
                                                               session-start.py calls it. sessoes keeps the last five;
                                                               the id matches [A-Za-z0-9._-]{1,100}, --espera is the lock wait
@@ -50,6 +52,20 @@ Rules
 - Never writes inside a project folder; the only files written are the registry and, by set --prioridade and
   liberar, the machine's memory file (memoria.py, beside ledger.py, owns its format, lock and expiry).
 
+Accounts (optional): an account tool of the machine (such as the account-switcher) may write FOREMAN_ABRIR, default
+~/.claude/foreman-abrir.json: {"abrir": "<command with {conta}, {pasta} and {nome}>", "contas": [names]}. status
+lists those names under "contas" (null without the file; a file that cannot be read is a warning and is ignored).
+Its abrir comes after the project's and the global one and, like them, wins over bg; with {conta} in it and no
+account (abrir --conta, else the project's) it is conta-needed, and an account not in "contas" (case ignored; the
+listed spelling is passed) unknown-account, both naming the accounts; an account asked for while the file cannot be
+read is bad-opener, never an opening in this account (a BOM is accepted). Without the file nothing changes, and the
+session opens in this account.
+
+Plugin watch: "vigia" in status is {"nome", "pasta"} of the first direct subfolder of the root that has
+.claude/skills/vigiar-projetos/SKILL.md (the plugin's own repository), or null, also after set --vigia off; abrir
+--vigia opens it as it would a project, with the registry entry of that folder when it is one (else the account comes from --conta),
+refusing half-update like a project, and no-vigia without one.
+
 Memory: status reads the memory file and lists, under "memoria", its live reservations and waiting requests, and the
 priorities ("memory:" lines in the text); a file that cannot be read is the warning "memoria unreadable: <path>".
 set --prioridade and liberar address a project by name and write it by its folder, as ledger.py keys it (memoria.key),
@@ -73,7 +89,8 @@ Git for Windows sh, a value starting with / is rewritten as an MSYS path. wt.exe
 in the folder is escaped. Writing commands hold <root>/.superpowers/hub.lock, which holds its owner's token (a lock older than 30 s is taken
 over; a lock is only ever removed by the token that wrote or read it). "bg" in status is that effective value.
 
-Errors (code, exit): unknown-project 1 (lists the names), missing-folder 1, is-project 1 (any command but status, in a
+Errors (code, exit): unknown-project 1 (lists the names), missing-folder 1, conta-needed 1, unknown-account 1,
+no-vigia 1, bad-opener 1 (an account asked for, and the machine's opener file cannot be read), is-project 1 (any command but status, in a
 folder with .superpowers/ledger.jsonl), exists 1 (name taken, or the folder is the root or already named), bad-name 1, usage 1 (also a bad
 argument or a --raiz that is not a folder), open-failed 1, half-update 1, busy 1 (hub.lock stayed held for 10 s; the message names the file,
 which can be deleted when no hub command is running), bad-memory 1 (the memory file is not valid; nothing was overwritten), bad-registry 2 (nothing was overwritten).
@@ -86,6 +103,7 @@ LEDGER = os.path.join(PLUGIN, "skills", "manager", "ledger.py")
 OPEN_TIMEOUT = 60  # seconds for an opener to return the terminal
 TIMEOUT = 30  # seconds per ledger.py call, so one slow project cannot hang the status
 INSTALL = "claude plugin install foreman@foreman --scope local"
+VIGIA = os.path.join(".claude", "skills", "vigiar-projetos", "SKILL.md")  # the skill of the plugin's own repository
 sys.path.insert(0, os.path.join(PLUGIN, "skills", "manager"))
 import memoria  # noqa: E402  the machine's memory reservations, shared with ledger.py
 
@@ -110,7 +128,8 @@ def valid(d):
         return False
     if not isinstance(d.get("sessoes", []), list) or not all(isinstance(x, str) for x in d.get("sessoes", [])):
         return False
-    if not (d.get("bg") is None or isinstance(d["bg"], bool)):
+    if not (d.get("bg") is None or isinstance(d["bg"], bool)) or not (d.get("vigia") is None
+                                                                      or isinstance(d["vigia"], bool)):
         return False
     for e in d.get("projetos", {}).values():
         if not isinstance(e, dict) or not (e.get("bg") is None or isinstance(e["bg"], bool)):
@@ -215,6 +234,37 @@ def scan(raiz):
         else:
             avisos.append(f"{nome}: ignored, the name must match [A-Za-z0-9][A-Za-z0-9._-]*")
     return {"projetos": achados, "avisos": avisos}
+
+
+def maquina(avisos):
+    """The machine's account opener (FOREMAN_ABRIR, default ~/.claude/foreman-abrir.json, written by an account tool
+    such as the account-switcher): {"abrir": command or None, "contas": names or None}; {} without the file, and a
+    warning with {} when it cannot be read."""
+    path = os.environ.get("FOREMAN_ABRIR") or os.path.join(os.path.expanduser("~"), ".claude", "foreman-abrir.json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:  # PowerShell 5.1 writes a BOM
+            lido = json.load(f)
+        abrir, nomes = lido.get("abrir"), lido.get("contas")
+        if not isinstance(abrir, str) or not (nomes is None or isinstance(nomes, list)
+                                              and all(isinstance(x, str) for x in nomes)):
+            raise ValueError
+    except (OSError, ValueError, AttributeError):
+        avisos.append(f"{path} unreadable: the sessions open in this account")
+        return {"ilegivel": path}
+    return {"abrir": abrir, "contas": nomes or None}
+
+
+def vigia(raiz, dados):
+    """{"nome", "pasta"} of the first direct subfolder that has the vigiar-projetos skill, or None (also when the
+    registry turned it off)."""
+    if dados.get("vigia") is False:
+        return None
+    for nome in sorted(os.listdir(raiz)):
+        if not nome.startswith(".") and os.path.isfile(os.path.join(raiz, nome, VIGIA)):
+            return {"nome": clean(nome), "pasta": os.path.join(raiz, nome)}
+    return None
 
 
 def find(nome, names):
@@ -373,8 +423,9 @@ def listing(raiz, dados, agora, sistema):
     except (memoria.Corrupt, OSError):
         mem = None
         avisos.append(f"memoria unreadable: {memoria.path()}")
+    nomes = maquina(avisos).get("contas")
     return {"raiz": raiz, "dono": dados.get("dono"), "avisos": [clean(w) for w in avisos], "projetos": projetos,
-            "memoria": mem}
+            "memoria": mem, "contas": [clean(n) for n in nomes] if nomes else None, "vigia": vigia(raiz, dados)}
 
 
 def cmd_init(a, raiz, dados):
@@ -398,6 +449,10 @@ def cmd_status(a, raiz, dados):
         return
     for w in lst["avisos"]:
         print(f"warning: {w}")
+    if lst["contas"]:
+        print(f"accounts: {', '.join(lst['contas'])} (the machine's opener)")
+    if lst["vigia"]:
+        print(f"plugin watch: {lst['vigia']['nome']} {lst['vigia']['pasta']} (skill vigiar-projetos)")
     if not lst["projetos"]:
         print(f"No projects with the plugin under {raiz}. In a project folder, run: {INSTALL}")
     mem = lst["memoria"] or {"reservas": [], "pedidos": [], "prioridades": {}}
@@ -482,7 +537,11 @@ def cmd_set(a, raiz, dados):
             dados["abrir"] = a.abrir or None
         if a.bg:
             dados["bg"] = a.bg == "on"
+        if a.vigia:
+            dados["vigia"] = a.vigia == "on"
     else:
+        if a.vigia:
+            raise Refuse("usage", "--vigia is the hub's, never a project's")
         todos, _ = known(raiz, dados)
         n = resolve(a.projeto, todos, dados)
         e = dados["projetos"].setdefault(find(n, dados["projetos"]) or n, {})  # a scanned project gets no "pasta"
@@ -564,8 +623,23 @@ def clean_env(environ, persistent):
 
 def comando(a, n, pasta, e, dados):
     """(argv, text shown, warning): a registered abrir by sh -c with quoted values, else a default as an argument list."""
-    abrir = e.get("abrir") or dados.get("abrir")
-    conta = e.get("conta") or ""
+    maq = maquina([])
+    abrir = e.get("abrir") or dados.get("abrir") or maq.get("abrir")
+    conta = a.conta or e.get("conta") or ""
+    if not abrir and conta and maq.get("ilegivel"):
+        raise Refuse("bad-opener", f"{maq['ilegivel']} cannot be read, so the account {conta!r} cannot be opened; "
+                                   "fix the file, or open without --conta in this account")
+    if abrir and not (e.get("abrir") or dados.get("abrir")):
+        template(abrir)
+        nomes = maq.get("contas") or []
+        if "{conta}" in abrir and not conta:
+            raise Refuse("conta-needed", f"which account opens {n}? accounts: {', '.join(nomes) or '(none listed)'};"
+                                         " pass --conta")
+        if nomes and conta:
+            conta = next((x for x in nomes if x.casefold() == conta.casefold()), None) or conta
+            if conta not in nomes:
+                raise Refuse("unknown-account", f"{conta!r} is not an account of the machine's opener: "
+                                                f"{', '.join(nomes)}")
     if abrir:
         vals = {"pasta": pasta, "nome": n, "conta": conta}
         cmd = re.sub(r"\{(pasta|nome|conta)\}", lambda m: shlex.quote(vals[m.group(1)]), abrir)
@@ -589,7 +663,18 @@ def comando(a, n, pasta, e, dados):
 
 
 def cmd_abrir(a, raiz, dados):
-    n, pasta, e = pronto(raiz, dados, a.projeto)
+    if a.vigia:
+        v = vigia(raiz, dados)
+        if not v:
+            raise Refuse("no-vigia", f"no folder of {raiz} has {VIGIA.replace(os.sep, '/')}, or set --vigia off hid it")
+        if os.path.exists(os.path.join(v["pasta"], ".superpowers", "atualizar.json")):
+            raise Refuse("half-update", "finish the update in that folder's own session first")
+        n, pasta = v["nome"], v["pasta"]
+        mesma = lambda p: os.path.normcase(os.path.realpath(p or "")) == os.path.normcase(os.path.realpath(pasta))
+        e = next((x for x in dados["projetos"].values() if mesma(x.get("pasta"))),
+                 dados["projetos"].get(find(n, dados["projetos"]) or n, {}))
+    else:
+        n, pasta, e = pronto(raiz, dados, a.projeto)
     argv, shown, warn = comando(a, n, pasta, e, dados)
     shown = shown or " ".join(argv)
     if warn:
@@ -650,6 +735,7 @@ def main(argv=None):
     p.add_argument("--conta")
     p.add_argument("--abrir")
     p.add_argument("--bg", choices=["on", "off"])
+    p.add_argument("--vigia", choices=["on", "off"])
     p.add_argument("--estado", choices=["respondido"])
     p.add_argument("--prioridade", type=int)
     p.set_defaults(fn=cmd_set)
@@ -662,7 +748,10 @@ def main(argv=None):
     p.add_argument("--nao-entregue", action="store_true")
     p.set_defaults(fn=cmd_delegate)
     p = sub.add_parser("abrir", parents=[com])
-    p.add_argument("--projeto", required=True)
+    quem = p.add_mutually_exclusive_group(required=True)
+    quem.add_argument("--projeto")
+    quem.add_argument("--vigia", action="store_true")
+    p.add_argument("--conta")
     p.add_argument("--mostrar", action="store_true")
     p.set_defaults(fn=cmd_abrir)
     p = sub.add_parser("claim", parents=[com])

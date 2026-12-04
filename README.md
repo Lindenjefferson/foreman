@@ -66,7 +66,7 @@ claude plugin install foreman@foreman --scope local
 1. `prepara este projeto com o kickoff` (ou `/foreman:kickoff`): uma vez, cria a estrutura;
 2. o que você quer entregar, como `implementar a exportação do extrato em CSV` ou `corrigir o bug do login`: o **manager** conduz do plano ao gate.
 
-O hub é a única pasta que não é projeto e recebe o plugin: instale-o na pasta-raiz dos projetos e chame `/foreman:hub`.
+O hub é a única pasta que não é projeto e recebe o plugin: instale-o na pasta-raiz dos projetos e chame `/foreman:hub`. Se uma ferramenta de contas, como o [account-switcher](https://github.com/Lindenjefferson/account-switcher), gravar o `~/.claude/foreman-abrir.json`, o hub abre cada projeto na conta que você escolher; sem ele, na própria conta.
 
 Para tirar de um projeto: `claude plugin uninstall foreman@foreman --scope local`.
 

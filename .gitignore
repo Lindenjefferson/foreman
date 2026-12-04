@@ -4,3 +4,5 @@ __pycache__/
 .claude/worktrees/
 # gerado pelo Claude Code ao carregar o mod; aponta para .claude-plugin/types/, também gerada
 plugins/foreman/tsconfig.json
+# área de trabalho do plugin e da skill vigiar-projetos
+.superpowers/
