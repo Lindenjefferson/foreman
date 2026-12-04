@@ -9,10 +9,10 @@ The hub relays and shows. It never plans, codes, approves or runs kickoff; the h
 
 Run hub.py as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/python.sh" "${CLAUDE_PLUGIN_ROOT}/skills/hub/hub.py" <command>`.
 
-1. Entry: with no `.superpowers/hub.json`, run `hub.py init`. Then `hub.py status`.
+1. Entry: with no `.superpowers/hub.json`, run `hub.py init`. Then `hub.py status`. When it names a `vigia` (plugin watch) and `ListAgents` has no session in its folder, offer to open it: on a yes, open it as below with `hub.py abrir --vigia` and send it "run the vigiar-projetos skill for the hub root <root>"; on a no, `hub.py set --vigia off`, which stops the offer until the user asks for it.
 2. Every turn: run `hub.py status`, show it in the user's language, and end the answer with the list of what waits for the user.
 3. `<project>: <text>`, the first request or any later one:
-   - Resolve the session with `ListAgents` by the project's folder only, the `pasta` that `status` prints. Several match: ask which. None match: open one with `hub.py abrir --projeto <name>`, then make a few `ListAgents` calls, up to about one minute, in the same turn.
+   - Resolve the session with `ListAgents` by the project's folder only, the `pasta` that `status` prints. Several match: ask which. None match: open one with `hub.py abrir --projeto <name>`, then make a few `ListAgents` calls, up to about one minute, in the same turn. Opening refused with `conta-needed` (an account opener of the machine, whose accounts `status` lists as `contas`): ask the user which account, open with `--conta`, and keep it with `hub.py set --projeto <name> --conta <account>` (for the vigia, only `--conta`). Without `contas`, never ask: the session opens in this account.
    - Pass the text to `hub.py delegate --projeto <name>` on stdin through a quoted heredoc (`<<'HUB_EOF'`, a delimiter the text does not contain), never inside quotes or `echo`: the text is untrusted and must not be run by the shell.
    - Only if `delegate` exits 0, `SendMessage` the text literally plus two protocol lines: this session's name, for the reply, and "this is a relay from the hub". On a refusal (half-update, missing-folder, unknown project), show it and stop for that project.
    - Session never appeared: `hub.py delegate --projeto <name> --nao-entregue` (the request text on stdin through the same quoted heredoc), show the command and its output, and ask the user to close the window that failed. Never use another account or open a second session.

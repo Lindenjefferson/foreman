@@ -4,6 +4,18 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.24.0 — o hub abre cada projeto numa conta e oferece a vigia do plugin
+
+Pedidos do dono, depois de um dia em que só uma sessão do foreman olhando os projetos pegou a medida em dobro da 1.23.1 e um heartbeat parado.
+
+- **Contas no hub, se a máquina tiver um abridor de contas** (melhoria, decisão do dono): uma ferramenta de contas, como o account-switcher 1.3.0 ou mais novo, grava `~/.claude/foreman-abrir.json` com o comando que abre uma sessão numa conta e a lista de contas. O `hub.py status` lista essas contas, e o `abrir` usa esse comando depois do do projeto e do global. Sem conta, recusa com `conta-needed`, e o hub pergunta qual e a guarda no projeto; o `--conta` escolhe a conta de uma abertura. Sem o arquivo, nada muda: a sessão abre na própria conta. O hub não conhece nenhuma ferramenta por dentro. Número: sessões de projeto abertas na conta errada (meta 0).
+- **Vigia do plugin a partir do hub** (melhoria, decisão do dono): quando a pasta-raiz tem o repositório do foreman, o `status` o nomeia em `vigia`, e o hub oferece abrir ali uma sessão (`abrir --vigia`; um não grava `set --vigia off`) que roda a skill `vigiar-projetos` do repositório a cada hora. Ela lê os ledgers e o status de cada projeto e aponta erro de script, medida inflada e alarme novo. A skill fica no repositório e não vai com o plugin. Número: defeitos do plugin achados pela vigia antes do `feedback-plugin` da entrega.
+- **Tabela de andamento a cada heartbeat** (melhoria, pedido do dono): no modo autônomo, a tabela do que foi feito, do que roda e do que vem, com a estimativa, aparece também a cada heartbeat, não só depois do `add` de cada tarefa.
+
+O prompt cresceu: duas frases na skill do hub (oferecer a vigia e perguntar a conta) e meia linha no manager, porque o comportamento é novo e não substitui nenhuma regra.
+
+**Ao atualizar:** nada muda num projeto. No hub, com o `~/.claude/foreman-abrir.json` presente, abrir um projeto sem conta registrada passa a pedir a conta; `hub.py set --projeto <nome> --conta <conta>` a registra. Um `set --abrir` global que o hub usava para abrir numa conta pode sair, se o arquivo da máquina fizer o mesmo.
+
 ## 1.23.1 — o agente retomado medido uma vez
 
 - **Agente retomado conta de novo o tempo das execuções anteriores** (defeito): o `add --from-agent` media do primeiro ao último registro do transcript, então cada retomada do mesmo agente contava outra vez as execuções anteriores e a pausa entre elas. Num projeto do autor (foreman 1.22.0), uma tarefa pausada duas vezes somou cerca de 12 h no ledger para uns 35 min de trabalho. O run passa a guardar `from_agent` e `measured_to` (o último registro que mediu), e o `add` seguinte do mesmo agente mede o tempo e os tokens só do que veio depois desse registro; um `add` repetido sem retomada fica sem medida, em vez de repetir a anterior. Número: horas por agente e `median_task_seconds` das tarefas retomadas.
