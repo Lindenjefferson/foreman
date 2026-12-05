@@ -42,6 +42,7 @@ Commands
   lesson  --text <rule> [--check <test or lint rule>]         a lesson, automated when --check names the check
   status  [--json] [--check] [--tick]                         the current cycle, what it still needs, and metrics
   gate    --verdict READY|NOT_READY [--failed <check,...>]    a gate run's verdict (gate.py records it)
+  history [--json] [<folder or ledger> ...]                   the metrics of the archived deliveries by plugin version
   capacity [--json] [--rotulo <label> ...] [--esperar]       free memory and disk, the parallel copies that fit, and
                                                               the machine's memory reservation of each labelled copy
   liberar --rotulo <label>                                    frees this project's memory reservation of that label
@@ -139,9 +140,9 @@ last SubagentHandback message, else its last text) is read from its transcript,
 reports/<slug>/<agent>-<id>.md beside the ledger and kept as the run's --report, so a report the manager's context
 lost in a compaction is still on disk; with no transcript it is refused, naming --report. Given with --report (a
 design review written beside qa's report), it still saves and measures, and the run keeps the --report file. It
-also measures the run from that transcript, as the completion notification counts it (from its first to its last
+also measures the run from that transcript, as the completion notifications count it (from its first to its last
 timestamp, after the last one measured by the previous run naming that agent when it was resumed, kept as the
-run's from_agent and measured_to, and the four
+run's from_agent and measured_to, less each wait for the coordinator after a delivered report or an ended turn, and the four
 token counts of its last message with usage), unless --seconds or --tokens is given; a dev run takes it for that
 alone (the dev's report is checked before integrating, never saved), and with no transcript it is refused, naming
 --seconds; a qa --report must hold the
@@ -323,10 +324,19 @@ plan cycle and the deferred items with no decision one line per kind, with their
 each one in pending. status --json also gives the pending items as data and where the delivery is in its plan. claims: one {task, at,
 worktree, origin, tip, head_moved} per task in flight; paused: {text, at} or null; full_qa: the latest qa run added
 with --full, or null; after_full_run: the latest qa run added with --after-full after it, or null; after_full_qa:
-the files changed since its head (docs/ aside), or null, and the text says the gate's Full suite will ask for a qa
-re-run over them. from: the commit the current cycle's diff starts
+the files changed from its head to the delivery head (docs/ aside), or null, and the text says the gate's Full suite
+will ask for a qa re-run over them. integrated: the base branch the delivery is already in, once the latest gate is
+READY and the latest run's head is in start's --base branch (else the remote's default, else main), or null; the text
+then opens with starting the next delivery, and after_full_qa is null. from: the commit the current cycle's diff starts
 at, for the reviewer's and qa's range: the base for cycle 1, else the head the run that closed the previous cycle
 recorded (a commit made after it and before this cycle's first task, such as an errata, falls in the range too).
+
+Each start and run records the version of the plugin that wrote it (plugin). history reads the archived
+ledger-*.jsonl of each folder given (default: the ledger's own; never its current ledger.jsonl nor a preparation's
+next-*.jsonl) and each ledger file given, and sums the deliveries with at least one run by the version of their latest
+run, "unknown" for a ledger written before the version was recorded: per version, the deliveries, cycles, fix rounds
+per cycle, findings per origin per cycle (the spec and plan reviews' too), hours per agent and tokens, the numbers a
+rule's Número: is compared against; a folder or ledger it cannot read is listed, never fatal.
 
 steps: one {"step": resume|dev|reviewer|qa|fix|review|waive|ask| stop|decide, ...} per pending item, with its detail
 (task and verdict, agent, open findings and the report path, a qa re-run, a review round with its from and report, a
@@ -594,8 +604,20 @@ def completes(runs, entry):
     return runs[-1] if runs else None
 
 
+def plugin_version():
+    """The version of the plugin this ledger.py comes with, or None."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude-plugin", "plugin.json"),
+                  encoding="utf-8") as handle:
+            return json.load(handle).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def write(path, entry):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    if entry["type"] in ("start", "run") and "plugin" not in entry and plugin_version():
+        entry["plugin"] = plugin_version()
     entry["at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with open(path, "a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -683,19 +705,39 @@ def moment_of(stamp):
 
 
 def transcript_measure(path, since=None):
-    """(seconds, tokens, last) of a finished subagent, as its completion notification counts them: from its first to
-    its last timestamp after since (the last one the previous run of a resumed agent measured), the four token counts
-    of its last message with usage after since, and that last timestamp; each None when the transcript lacks it."""
-    stamps, usage = [], None
+    """(seconds, tokens, last) of a finished subagent, as its completion notifications count them: its timestamps
+    after since (the last one the previous run of a resumed agent measured), from first to last less each wait for
+    the coordinator: from a SubagentHandback or a turn ended with end_turn (or since) to the next user message that is
+    no tool result and no notification of the agent's own background task; a line written late counts once. Also the
+    four token counts of its last message with usage after since, and the last timestamp; each None when lacking."""
+    stamps, usage, segments, waiting = [], None, [], since is not None
     for stamp, message in transcript_messages(path):
         moment = moment_of(stamp)
         if since and (not moment or moment <= since):
             continue
+        content = message.get("content")
+        blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
         if moment:
             stamps.append(moment)
+            if waiting and message and not any(block.get("type") == "tool_result" for block in blocks):
+                text = content if isinstance(content, str) else next(
+                    (block.get("text") or "" for block in blocks if block.get("type") == "text"), "")
+                if not segments or (message.get("role") == "user"
+                                    and not text.startswith("[SYSTEM NOTIFICATION")):
+                    floor = segments[-1][1] if segments else moment
+                    segments.append([max(moment, floor)] * 2)
+                waiting = False
+            if not waiting:
+                if not segments:
+                    segments.append([moment, moment])
+                low = min(segments[-1][0], moment)
+                segments[-1] = [max(low, segments[-2][1]) if len(segments) > 1 else low, max(segments[-1][1], moment)]
         if isinstance(message.get("usage"), dict):
             usage = message["usage"]
-    span = round((max(stamps) - min(stamps)).total_seconds()) if len(stamps) > 1 else None
+        if message.get("stop_reason") == "end_turn" or any(
+                block.get("type") == "tool_use" and block.get("name") == "SubagentHandback" for block in blocks):
+            waiting = True
+    span = round(sum((high - low).total_seconds() for low, high in segments))
     tokens = sum(value for key in TOKEN_FIELDS if isinstance(value := usage.get(key), int)
                  and not isinstance(value, bool) and value > 0) if usage else None
     return span or None, tokens or None, max(stamps).isoformat() if stamps else None
@@ -803,6 +845,14 @@ def extension(entries, group, task=None):
     return sum(1 for entry in group if position[id(entry)] < marks[-1])
 
 
+def covers(review, later):
+    """Whether a review covers the dev runs after it: a review of the dev's own tip, added before the dev's add (its
+    suite was still running), covers them when every one ends at that tip; in a later cycle the early review closes
+    with the cycle before. shortcut: equality only; a review of a later commit that contains the tip still asks again,
+    upgrade with git."""
+    return all(run.get("tip") and run["tip"] == review.get("head") for run in later if run["agent"] == "dev")
+
+
 def cycle_state(cycle, autonomous=False, extended=None, interface=False):
     tasks, reviews, checks = {}, [], []
     work = last_dev = last_review = last_qa = seen_qa = needs_qa = last_screen = -1
@@ -841,12 +891,7 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
         need("no dev task yet", "dev")
     if pending:
         return state, pending
-    # A review of the dev's own tip, added before the dev's add (its suite was still running), covers that run when
-    # every dev run after the review ends at that tip; in a later cycle the early review closes with the cycle before.
-    # shortcut: equality only; a review of a later commit that contains the tip still asks again, upgrade with git.
-    if last_review < last_dev and not (reviews and all(
-            run.get("tip") and run["tip"] == reviews[-1].get("head")
-            for run in cycle[last_review + 1:] if run["agent"] == "dev")):
+    if last_review < last_dev and not (reviews and covers(reviews[-1], cycle[last_review + 1:])):
         need("reviewer has not reviewed the latest changes", "reviewer")
     elif reviews[-1]["verdict"] == "FAIL":
         need(f"reviewer FAIL ({reviews[-1]['open']} open{where(reviews[-1])}): {fix_text(cycle, 'reviewer')}",
@@ -968,7 +1013,7 @@ def preparing(entries):
 
 def preparation_only(args):
     """A delivery in preparation takes only its spec and plan rounds and what goes with them; no code yet."""
-    if args.command in ("start", "capacity"):
+    if args.command in ("start", "capacity", "history"):
         return
     entries = read(args.ledger)
     if not preparing(entries):
@@ -1503,7 +1548,8 @@ def full_qa_blockers(entries, ledger):
     done = runs(entries)
     last_dev = max((index for index, entry in enumerate(done) if entry["agent"] == "dev"), default=-1)
     reviewed = [index for index, entry in enumerate(done) if entry["agent"] == "reviewer"]
-    if last_dev >= 0 and (not reviewed or reviewed[-1] < last_dev or done[reviewed[-1]]["verdict"] != "PASS"):
+    if last_dev >= 0 and (not reviewed or done[reviewed[-1]]["verdict"] != "PASS"
+                          or not covers(done[reviewed[-1]], done[reviewed[-1] + 1:])):
         found.append("the reviewer has not PASSed after the latest dev run (manager step 6)")
     import importlib.util
     spec = importlib.util.spec_from_file_location(
@@ -1679,17 +1725,40 @@ def tip(entry):
     return git_head(tree=tree) if tree and os.path.isdir(tree) else None
 
 
-def after_full(full, ledger, rerun=None):
-    """The files changed since the latest qa --full's head, or since its --after-full re-run's when that PASSed
-    (docs/ aside), or None with none: the gate's Full suite check asks for a qa re-run over them."""
+def after_full(full, ledger, rerun=None, head="HEAD"):
+    """The files changed from the latest qa --full's head, or from its --after-full re-run's when that PASSed, to the
+    delivery head (docs/ aside), or None with none: the gate's Full suite check asks for a qa re-run over them."""
     if not full or not full.get("head"):
         return None
     since = rerun["head"] if rerun and rerun.get("verdict") == "PASS" and rerun.get("head") else full["head"]
-    result = subprocess.run(["git", "diff", "--no-renames", "--name-only", since, "HEAD"], capture_output=True, text=True,
+    result = subprocess.run(["git", "diff", "--no-renames", "--name-only", since, head], capture_output=True, text=True,
                             cwd=os.path.dirname(os.path.abspath(ledger)))
     changed = [name for name in result.stdout.splitlines()
                if name and not name.startswith("docs/")] if result.returncode == 0 else []
     return changed or None
+
+
+def landed(entries, ledger):
+    """The base branch the delivery is already in, or None. The latest gate is READY and no run came after it, the
+    delivery's branch is not the base itself, and either its tip (else the latest run's head) is in the base branch
+    (start's --base, else the remote's default, else main), locally or on origin, or the branch is gone (a squash or
+    rebase merge, the branch deleted after it)."""
+    gates = [index for index, entry in enumerate(entries) if entry["type"] == "gate"]
+    ran = [index for index, entry in enumerate(entries) if entry["type"] == "run" and entry.get("head")]
+    if not gates or entries[gates[-1]].get("verdict") != "READY" or not ran or ran[-1] > gates[-1]:
+        return None
+    where = os.path.dirname(os.path.abspath(ledger))
+    base = entries[0].get("base_ref") or (git_ok(where, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+                                          or "/main").partition("/")[2]
+    branch = entries[0].get("branch")
+    if branch == base:
+        return None
+    tip = git_head(f"refs/heads/{branch}", ledger) if branch else None
+    if branch and tip is None:
+        return base
+    head = tip or entries[ran[-1]]["head"]
+    return base if any(git_ok(where, "merge-base", "--is-ancestor", head, ref) is not None
+                       for ref in (f"refs/heads/{base}", f"refs/remotes/origin/{base}")) else None
 
 
 def moved(entry, head):
@@ -2518,6 +2587,74 @@ def advice(item):
     return f" (recommend: {item['recommend']})" if item.get("recommend") else ""
 
 
+def version_key(version):
+    return (0,) if version == "unknown" else (1, *(int(part) if part.isdigit() else 0 for part in version.split(".")))
+
+
+def history(args):
+    """The metrics of the archived deliveries in the folders given (default: the ledger's own folder) and of the ledger
+    files given, summed by the plugin version that closed each: the numbers a rule's Número: is compared against."""
+    global NEEDS_INTERFACE, INTERFACE_AT_END
+    kept = NEEDS_INTERFACE, INTERFACE_AT_END
+    files, deliveries, unreadable, groups = [], [], [], {}
+    for path in args.paths or [os.path.dirname(os.path.abspath(args.ledger))]:
+        try:
+            files += sorted(os.path.join(path, name) for name in os.listdir(path)
+                            if name.startswith("ledger-") and name.endswith(".jsonl")) if os.path.isdir(path) else [path]
+        except OSError:
+            unreadable.append(os.path.abspath(path))
+    for path in files:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                entries = folded([json.loads(line) for line in handle if line.strip()])
+            if not entries or entries[0].get("type") != "start":
+                raise ValueError("no start")
+            NEEDS_INTERFACE, INTERFACE_AT_END = interface_line(path), interface_at_end(path)
+            numbers, ran = metrics(entries), len([group for group in cycles(entries) if group])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            unreadable.append(os.path.abspath(path))
+            continue
+        if not ran:
+            continue
+        stamped = [str(entry["plugin"]) for entry in entries if entry.get("plugin")]
+        row = {"file": os.path.abspath(path), "slug": entries[0].get("slug"),
+               "plugin": stamped[-1] if stamped else "unknown", "plugins": sorted(set(stamped), key=version_key),
+               "cycles": ran, "fix_rounds": sum(cycle["fix_rounds"] for cycle in numbers["cycles"]),
+               "findings": numbers["origins"], "seconds": numbers["time"]["agents"],
+               "tokens": sum(numbers["tokens"]["agents"].values())}
+        deliveries.append(row)
+        group = groups.setdefault(row["plugin"], {"deliveries": 0, "cycles": 0, "fix_rounds": 0, "findings": {},
+                                                  "seconds": {}, "tokens": 0})
+        for key in ("cycles", "fix_rounds", "tokens"):
+            group[key] += row[key]
+        group["deliveries"] += 1
+        for key in ("findings", "seconds"):
+            for name, value in row[key].items():
+                group[key][name] = group[key].get(name, 0) + value
+    NEEDS_INTERFACE, INTERFACE_AT_END = kept
+    versions = {}
+    for version in sorted(groups, key=version_key):
+        group, per = groups[version], max(groups[version]["cycles"], 1)
+        versions[version] = {"deliveries": group["deliveries"], "cycles": group["cycles"],
+                             "fix_rounds_per_cycle": round(group["fix_rounds"] / per, 2),
+                             "findings_per_cycle": {name: round(count / per, 2)
+                                                    for name, count in group["findings"].items() if count},
+                             "hours": {agent: round(seconds / 3600, 2) for agent, seconds in group["seconds"].items()},
+                             "tokens": group["tokens"]}
+    if args.json:
+        print(json.dumps({"deliveries": deliveries, "versions": versions, "unreadable": unreadable}, indent=2,
+                         ensure_ascii=False))
+        return
+    for version, group in versions.items():
+        found = ", ".join(f"{name} {count}" for name, count in group["findings_per_cycle"].items()) or "none"
+        hours = ", ".join(f"{agent} {value}h" for agent, value in group["hours"].items()) or "none measured"
+        print(f"{version}: {group['deliveries']} deliveries, {group['cycles']} cycles, "
+              f"{group['fix_rounds_per_cycle']} fix rounds per cycle; findings per cycle: {found}; hours: {hours}; "
+              f"{group['tokens']} tokens")
+    for path in unreadable:
+        print(f"unreadable: {path}")
+
+
 def totals(entries, key):
     sums = {"agents": {}, "tasks": {}, "unmeasured": 0}
     for entry in entries:
@@ -2639,7 +2776,9 @@ def status(args):
     report["approval"] = standing(args.ledger)
     # only the user's security scan left: nothing moves without them, and autonomous.md deletes the heartbeat
     report["heartbeat"] = None if any(step["step"] == "security" for step in steps) else heartbeat(entries, auto)
-    report["after_full_qa"] = after_full(report["full_qa"], args.ledger, report["after_full_run"])
+    report["integrated"] = landed(entries, args.ledger)
+    report["after_full_qa"] = None if report["integrated"] else after_full(report["full_qa"], args.ledger,
+                                                                         report["after_full_run"], head or "HEAD")
     left = (report["scope"] or {}).get("tasks_left")  # mid-delivery the list is noise; add --full still checks it
     report["full_qa_blockers"] = [] if left else full_qa_blockers(entries, args.ledger)
     report["gates"] = [{"verdict": entry["verdict"], "failed": entry.get("failed", []), "at": entry.get("at")}
@@ -2647,7 +2786,9 @@ def status(args):
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
-        print(f"next step: {pending[0]}" if pending else "next step: the gate")
+        print(f"next step: integrated into {report['integrated']}: start the next delivery (start --slug <slug> "
+              "--archive, or start --next for one prepared beside this)" if report["integrated"] else
+              f"next step: {pending[0]}" if pending else "next step: the gate")
         print(f"delivery {report['slug']} (base {str(report['base'])[:12]}), cycle {report['cycle']}"
               + (f" from {report['from'][:12]}" if report["from"] else ""))
         if auto:
@@ -3373,6 +3514,10 @@ def main():
     command.add_argument("--check", action="store_true")
     command.add_argument("--tick", action="store_true", help="the heartbeat's call: also records a tick")
     command.set_defaults(run=status)
+    command = commands.add_parser("history")
+    command.add_argument("paths", nargs="*", help="folders (their ledger*.jsonl) and ledger files; default: the ledger's folder")
+    command.add_argument("--json", action="store_true")
+    command.set_defaults(run=history)
     command = commands.add_parser("gate")
     command.add_argument("--verdict", required=True, choices=("READY", "NOT_READY"))
     command.add_argument("--failed", help="the checks that failed, comma-separated")
@@ -3384,7 +3529,7 @@ def main():
     INTERFACE_AT_END = interface_at_end(args.ledger)
     preparation_only(args)
     shared = os.path.exists(memoria.path())  # no file, no reservation to renew or free: no git call per command
-    if shared and not (args.command == "status" and args.json):  # the mod's and the hub's read keep no dead session's
+    if shared and not (args.command == "status" and args.json) and args.command != "history":  # the mod's and the hub's read keep no dead session's
         memoria.renew(memoria_key(args.ledger))
     args.run(args)
     label = freed_label(args)
