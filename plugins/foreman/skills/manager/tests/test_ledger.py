@@ -775,6 +775,50 @@ r = run("add", "--agent", "dev", "--task", "T6", "--verdict", "DONE", "--from-ag
 check("a resumed run starts after the last timestamp the previous run measured, not at its add (an agent resumed "
       "before its paused run was added)", r.returncode == 0 and last_run(REPORTS).get("seconds") == 60,
       (r.stderr, last_run(REPORTS)))
+
+
+def at(seconds, message, kind="assistant"):
+    moment = (now + datetime.timedelta(seconds=seconds - 9000)).isoformat().replace("+00:00", "Z")
+    return {"type": kind, "timestamp": moment, "message": message}
+
+
+def handback(text):
+    return {"role": "assistant", "content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": text}}]}
+
+
+delivered = {"role": "user", "content": [{"type": "tool_result", "content": "Report delivered to your caller."}]}
+with open(os.path.join(transcripts, "agent-w1x2y3.jsonl"), "w", encoding="utf-8") as handle:
+    for line in (at(0, {"role": "user", "content": "go"}, "user"), at(240, handback("part 1")),
+                 at(240, delivered, "user"), at(3000, None, "attachment"), at(7440, {"role": "user", "content": "continue"}, "user"),
+                 at(7560, {"role": "assistant", "content": [{"type": "text", "text": "waiting"}],
+                           "stop_reason": "end_turn"}),
+                 at(8000, {"role": "user", "content": "finish"}, "user"), at(8180, handback("DONE")),
+                 at(8180, delivered, "user")):
+        handle.write(json.dumps(line) + "\n")
+r = run("add", "--agent", "dev", "--task", "T5", "--verdict", "DONE", "--from-agent", "w1x2y3", ledger=REPORTS)
+check("an agent resumed with no run added in between is measured by its work, never by the waits after a delivered "
+      "report or an ended turn", r.returncode == 0 and last_run(REPORTS).get("seconds") == 540,
+      (r.stderr, last_run(REPORTS)))
+own = {"role": "user", "content": "[SYSTEM NOTIFICATION - NOT USER INPUT]\nbackground-task event"}
+with open(os.path.join(transcripts, "agent-w4x5y6.jsonl"), "w", encoding="utf-8") as handle:
+    for line in (at(0, {"role": "user", "content": "go"}, "user"),
+                 at(60, {"role": "assistant", "content": [{"type": "text", "text": "suite"}], "stop_reason": "end_turn"}),
+                 at(480, own, "user"), at(500, {"role": "assistant", "content": [{"type": "text", "text": "late"}]}),
+                 at(400, {"role": "assistant", "content": [{"type": "text", "text": "written late"}]}),
+                 at(520, handback("part")), at(520, delivered, "user"),
+                 at(530, {"role": "assistant", "content": [{"type": "text", "text": "one more"}]})):
+        handle.write(json.dumps(line) + "\n")
+r = run("add", "--agent", "dev", "--task", "T4", "--verdict", "BLOCKED", "--from-agent", "w4x5y6", ledger=REPORTS)
+check("a turn ended waiting for the agent's own background task still counts, as does an agent that goes on by "
+      "itself after a report, and a line written late counts once", r.returncode == 0
+      and last_run(REPORTS).get("seconds") == 530, (r.stderr, last_run(REPORTS)))
+with open(os.path.join(transcripts, "agent-w4x5y6.jsonl"), "a", encoding="utf-8") as handle:
+    for line in (at(530, handback("again")), at(531, delivered, "user"), at(3000, None, "attachment"),
+                 at(7440, {"role": "user", "content": "finish"}, "user"), at(7500, handback("DONE"))):
+        handle.write(json.dumps(line) + "\n")
+r = run("add", "--agent", "dev", "--task", "T4", "--verdict", "DONE", "--from-agent", "w4x5y6", ledger=REPORTS)
+check("a resumed run starts at the coordinator's message, not at a line with no message during the wait",
+      r.returncode == 0 and last_run(REPORTS).get("seconds") == 60, (r.stderr, last_run(REPORTS)))
 del os.environ["CLAUDE_CONFIG_DIR"]
 add("dev", "DONE", "fix-1", ledger=REPORTS)
 check("a run without --report has no report key", "report" not in status(REPORTS)["runs"][0]

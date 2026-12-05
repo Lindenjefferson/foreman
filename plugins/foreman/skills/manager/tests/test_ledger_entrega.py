@@ -550,6 +550,8 @@ with open(tip_ledger, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 check("a review of the dev's own tip, recorded before the dev's add, still counts",
       "reviewer has not reviewed the latest changes" not in status(tip_ledger)["pending"], status(tip_ledger)["pending"])
+check("nor does it block the full qa, as status's next step already agrees",
+      not any("has not PASSed" in item for item in status(tip_ledger)["full_qa_blockers"]), status(tip_ledger)["full_qa_blockers"])
 two_ledger = os.path.join(night, "two.jsonl")
 with open(two_ledger, "w", encoding="utf-8") as handle:
     for entry in ({"type": "start", "slug": "t", "base": head()},
@@ -564,6 +566,8 @@ with open(two_ledger, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 check("a dev run between that review and the last dev still asks for a review",
       "reviewer has not reviewed the latest changes" in status(two_ledger)["pending"], status(two_ledger)["pending"])
+check("and still blocks the full qa", any("has not PASSed" in item for item in status(two_ledger)["full_qa_blockers"]),
+      status(two_ledger)["full_qa_blockers"])
 
 # night 2: the reason of a mediated capacity shows the free memory after the other projects' reservations
 me, mf = mem_project("reason-a", peak="`4`", floor="`4`"), mem_project("reason-b", peak="`2.5`", floor="`4`")

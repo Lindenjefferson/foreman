@@ -140,9 +140,9 @@ last SubagentHandback message, else its last text) is read from its transcript,
 reports/<slug>/<agent>-<id>.md beside the ledger and kept as the run's --report, so a report the manager's context
 lost in a compaction is still on disk; with no transcript it is refused, naming --report. Given with --report (a
 design review written beside qa's report), it still saves and measures, and the run keeps the --report file. It
-also measures the run from that transcript, as the completion notification counts it (from its first to its last
+also measures the run from that transcript, as the completion notifications count it (from its first to its last
 timestamp, after the last one measured by the previous run naming that agent when it was resumed, kept as the
-run's from_agent and measured_to, and the four
+run's from_agent and measured_to, less each wait for the coordinator after a delivered report or an ended turn, and the four
 token counts of its last message with usage), unless --seconds or --tokens is given; a dev run takes it for that
 alone (the dev's report is checked before integrating, never saved), and with no transcript it is refused, naming
 --seconds; a qa --report must hold the
@@ -705,19 +705,39 @@ def moment_of(stamp):
 
 
 def transcript_measure(path, since=None):
-    """(seconds, tokens, last) of a finished subagent, as its completion notification counts them: from its first to
-    its last timestamp after since (the last one the previous run of a resumed agent measured), the four token counts
-    of its last message with usage after since, and that last timestamp; each None when the transcript lacks it."""
-    stamps, usage = [], None
+    """(seconds, tokens, last) of a finished subagent, as its completion notifications count them: its timestamps
+    after since (the last one the previous run of a resumed agent measured), from first to last less each wait for
+    the coordinator: from a SubagentHandback or a turn ended with end_turn (or since) to the next user message that is
+    no tool result and no notification of the agent's own background task; a line written late counts once. Also the
+    four token counts of its last message with usage after since, and the last timestamp; each None when lacking."""
+    stamps, usage, segments, waiting = [], None, [], since is not None
     for stamp, message in transcript_messages(path):
         moment = moment_of(stamp)
         if since and (not moment or moment <= since):
             continue
+        content = message.get("content")
+        blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
         if moment:
             stamps.append(moment)
+            if waiting and message and not any(block.get("type") == "tool_result" for block in blocks):
+                text = content if isinstance(content, str) else next(
+                    (block.get("text") or "" for block in blocks if block.get("type") == "text"), "")
+                if not segments or (message.get("role") == "user"
+                                    and not text.startswith("[SYSTEM NOTIFICATION")):
+                    floor = segments[-1][1] if segments else moment
+                    segments.append([max(moment, floor)] * 2)
+                waiting = False
+            if not waiting:
+                if not segments:
+                    segments.append([moment, moment])
+                low = min(segments[-1][0], moment)
+                segments[-1] = [max(low, segments[-2][1]) if len(segments) > 1 else low, max(segments[-1][1], moment)]
         if isinstance(message.get("usage"), dict):
             usage = message["usage"]
-    span = round((max(stamps) - min(stamps)).total_seconds()) if len(stamps) > 1 else None
+        if message.get("stop_reason") == "end_turn" or any(
+                block.get("type") == "tool_use" and block.get("name") == "SubagentHandback" for block in blocks):
+            waiting = True
+    span = round(sum((high - low).total_seconds() for low, high in segments))
     tokens = sum(value for key in TOKEN_FIELDS if isinstance(value := usage.get(key), int)
                  and not isinstance(value, bool) and value > 0) if usage else None
     return span or None, tokens or None, max(stamps).isoformat() if stamps else None
@@ -825,6 +845,14 @@ def extension(entries, group, task=None):
     return sum(1 for entry in group if position[id(entry)] < marks[-1])
 
 
+def covers(review, later):
+    """Whether a review covers the dev runs after it: a review of the dev's own tip, added before the dev's add (its
+    suite was still running), covers them when every one ends at that tip; in a later cycle the early review closes
+    with the cycle before. shortcut: equality only; a review of a later commit that contains the tip still asks again,
+    upgrade with git."""
+    return all(run.get("tip") and run["tip"] == review.get("head") for run in later if run["agent"] == "dev")
+
+
 def cycle_state(cycle, autonomous=False, extended=None, interface=False):
     tasks, reviews, checks = {}, [], []
     work = last_dev = last_review = last_qa = seen_qa = needs_qa = last_screen = -1
@@ -863,12 +891,7 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
         need("no dev task yet", "dev")
     if pending:
         return state, pending
-    # A review of the dev's own tip, added before the dev's add (its suite was still running), covers that run when
-    # every dev run after the review ends at that tip; in a later cycle the early review closes with the cycle before.
-    # shortcut: equality only; a review of a later commit that contains the tip still asks again, upgrade with git.
-    if last_review < last_dev and not (reviews and all(
-            run.get("tip") and run["tip"] == reviews[-1].get("head")
-            for run in cycle[last_review + 1:] if run["agent"] == "dev")):
+    if last_review < last_dev and not (reviews and covers(reviews[-1], cycle[last_review + 1:])):
         need("reviewer has not reviewed the latest changes", "reviewer")
     elif reviews[-1]["verdict"] == "FAIL":
         need(f"reviewer FAIL ({reviews[-1]['open']} open{where(reviews[-1])}): {fix_text(cycle, 'reviewer')}",
@@ -1525,7 +1548,8 @@ def full_qa_blockers(entries, ledger):
     done = runs(entries)
     last_dev = max((index for index, entry in enumerate(done) if entry["agent"] == "dev"), default=-1)
     reviewed = [index for index, entry in enumerate(done) if entry["agent"] == "reviewer"]
-    if last_dev >= 0 and (not reviewed or reviewed[-1] < last_dev or done[reviewed[-1]]["verdict"] != "PASS"):
+    if last_dev >= 0 and (not reviewed or done[reviewed[-1]]["verdict"] != "PASS"
+                          or not covers(done[reviewed[-1]], done[reviewed[-1] + 1:])):
         found.append("the reviewer has not PASSed after the latest dev run (manager step 6)")
     import importlib.util
     spec = importlib.util.spec_from_file_location(
