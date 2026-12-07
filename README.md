@@ -30,7 +30,7 @@ O registro do que cada agente fez (o *ledger*) e os relatórios ficam em `.super
 
 O passo a passo, com o que você digita e o que vê em cada etapa, está em [Como é uma entrega](docs/como-e-uma-entrega.md).
 
-Com você ausente, o [modo autônomo](plugins/foreman/skills/manager/references/autonomous.md) do manager troca as aprovações por uma lista VALIDAR e não faz merge nem push, salvo a entrega que você aprovou de antemão (`approve`, no mesmo arquivo). Para ligá-lo, diga ao manager algo como `vou sair, segue no modo autônomo até as 8h`; para desligar, `voltei`.
+Com você ausente, o [modo autônomo](plugins/foreman/skills/manager/references/autonomous.md) do manager troca as aprovações por uma lista VALIDAR e não faz merge nem push, salvo a entrega que você aprovou de antemão (`approve`, no mesmo arquivo). O manager pergunta o modo ao começar cada entrega, com o autônomo como recomendado; para ligá-lo depois, diga algo como `vou sair, segue no modo autônomo até as 8h`, e para desligar, `voltei`.
 
 ## Vocabulário
 
@@ -38,7 +38,7 @@ Com você ausente, o [modo autônomo](plugins/foreman/skills/manager/references/
 - **Ledger**: o registro da entrega, uma linha por execução de agente, em `.superpowers/ledger-<slug>.jsonl`; o `ledger.py` o escreve e diz o que falta.
 - **VALIDAR**: a lista das decisões que o manager tomou em seu nome quando não pôde perguntar; a skill `validar` percorre a lista com você antes da aprovação do merge.
 - **Gate**: a checagem final do `gate.py`, local e sem agente, que responde READY ou NOT READY antes do merge.
-- **Modo autônomo**: um estado da entrega, ligado por você antes de sair, em que o manager não espera aprovações e nada sai da máquina. Não é o **modo de permissão `auto`** do Claude Code, que apenas libera os comandos dos agentes sem perguntar a cada um; a entrega precisa dele sempre, com você presente ou não.
+- **Modo autônomo**: um estado da entrega, escolhido por você quando ela começa ou antes de sair, em que o manager não espera aprovações e nada sai da máquina. Não é o **modo de permissão `auto`** do Claude Code, que apenas libera os comandos dos agentes sem perguntar a cada um; a entrega precisa dele sempre, com você presente ou não.
 
 ## Começo rápido
 
@@ -99,7 +99,7 @@ Noutro computador, num projeto que já usa o plugin: clone, instale o plugin e p
 | [`spec-checklist.md`](plugins/foreman/skills/manager/templates/spec-checklist.md) | O que toda spec e todo plano respondem, com o pré-mortem de cada escrita. |
 | [Hook de segredos e UTF-8](plugins/foreman/hooks/pre-commit-secret-scan.py) | `pre-commit` que bloqueia `.env`, linhas com cara de segredo e texto que não é UTF-8 ou tem caracteres invisíveis. |
 | [Hook de retomada](plugins/foreman/hooks/session-start.py) | Ao abrir ou retomar uma sessão, devolve ao manager o estado da entrega. |
-| [Guarda do fim da vez](plugins/foreman/hooks/stop-guard.py) | Ao fim de cada vez numa pasta com entrega: com tarefa pronta e não despachada, pede que a sessão que conduz a entrega a despache (uma vez por parada). |
+| [Guarda do fim da vez](plugins/foreman/hooks/stop-guard.py) | Ao fim de cada vez numa pasta com entrega: com tarefa pronta, ou revisão ou `qa` do ciclo, sem despachar, pede que a sessão que conduz a entrega os despache; com `dev` rodando e nenhum heartbeat recente, pede que ela o crie (uma vez por parada). |
 | [Guarda dos comandos](plugins/foreman/hooks/bash-guard.py) | Antes de cada comando: nega pular o `pre-commit`, aprovar, integrar e rodar kickoff numa sessão de hub, mudar a árvore ou o ledger de dentro do `reviewer`, publicar na branch principal no modo autônomo, um `cd` relativo antes de integrar ou comitar e o servidor de dev fora do background; pergunta antes do push ou do merge na principal (inclusive de PR) e antes de iniciar uma entrega fora do modo de permissão `auto` do Claude Code. |
 | [Andamento](plugins/foreman/hooks/andamento.js) | Mod do Claude Code (uma extensão da interface): até três linhas sob o prompt com o andamento da entrega e o que espera você, e o painel `/andamento`. |
 
