@@ -794,9 +794,10 @@ for command in ("gh pr merge 3 --merge", "glab mr merge 3"):
 
 config = json.load(open(os.path.join(HOOKS, "hooks.json"), encoding="utf-8"))
 pre = config["hooks"]["PreToolUse"]
-check("hooks.json registers bash-guard.py for Bash and PowerShell",
-      len(pre) == 1 and pre[0]["matcher"] == "Bash|PowerShell"
-      and "${CLAUDE_PLUGIN_ROOT}/hooks/bash-guard.py" in pre[0]["hooks"][0]["command"], json.dumps(config))
+guards = [group for group in pre if any("hooks/bash-guard.py" in hook["command"] for hook in group["hooks"])]
+check("hooks.json registers bash-guard.py once, for Bash and PowerShell",
+      len(guards) == 1 and guards[0]["matcher"] == "Bash|PowerShell"
+      and "${CLAUDE_PLUGIN_ROOT}/hooks/bash-guard.py" in guards[0]["hooks"][0]["command"], json.dumps(config))
 
 # The reviewer only reads and reports: inside it (agent_type reviewer, plain or namespaced) the guard denies what
 # changes the tree or the ledger, as it does for a hub session; the main session and other agents are untouched.
