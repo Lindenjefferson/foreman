@@ -76,17 +76,33 @@ r = run({"hook_event_name": "Stop", "session_id": "s2", "cwd": projeto, "transcr
 check("a turn whose last tool was SendMessage answered the hub already: nothing written",
       quiet(r) and marker(pasta, "s2.vez.json") is None, r.stderr)
 with open(transcript, "a", encoding="utf-8", newline="\n") as handle:
+    handle.write(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "sent"}]}})
+                 + "\n")
+    handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Enviado."}]}})
+                 + "\n")
+r = run({"hook_event_name": "Stop", "session_id": "s2", "cwd": projeto, "transcript_path": transcript}, pasta)
+check("a turn that answered the hub by SendMessage and then said so in text writes nothing",
+      quiet(r) and marker(pasta, "s2.vez.json") is None, r.stderr)
+with open(transcript, "a", encoding="utf-8", newline="\n") as handle:
+    handle.write(json.dumps({"type": "user", "message": {"content": "e agora?"}}) + "\n")
     handle.write(json.dumps({"type": "assistant", "message": {"content": [
         {"type": "text", "text": "Feito. Quer que eu siga?"}]}}) + "\n")
 r = run({"hook_event_name": "Stop", "session_id": "s2", "cwd": projeto, "transcript_path": transcript}, pasta)
-check("text after that SendMessage is a new answer to the owner: the marker is written",
+check("a later turn, after a prompt of the owner, with no SendMessage writes the marker",
       quiet(r) and marker(pasta, "s2.vez.json") is not None, r.stderr)
+r = run({"hook_event_name": "Stop", "session_id": "s2", "cwd": projeto, "stop_hook_active": True}, pasta)
+check("a turn another Stop hook held goes on: its vez marker is removed", quiet(r)
+      and marker(pasta, "s2.vez.json") is None, r.stderr)
 entrega = tempfile.mkdtemp(prefix="espera_entrega_")
 os.makedirs(os.path.join(entrega, ".superpowers"))
 open(os.path.join(entrega, ".superpowers", "ledger.jsonl"), "w").close()
 r = run({"hook_event_name": "Stop", "session_id": "s3", "cwd": entrega}, pasta)
-check("inside a delivery the ledger's ask step is the wait: a turn's end writes nothing",
-      quiet(r) and marker(pasta, "s3.vez.json") is None, r.stderr)
+check("a folder with a ledger writes the vez marker too: hub.py leaves it out while the delivery runs",
+      quiet(r) and marker(pasta, "s3.vez.json") is not None, r.stderr)
+r = run({"hook_event_name": "PermissionRequest", "session_id": "s3", "cwd": projeto, "tool_name": "ExitPlanMode",
+         "tool_input": {"plan": "x"}}, pasta)
+check("the permission dialog of a question tool is the question itself: no permission marker",
+      quiet(r) and not glob.glob(os.path.join(pasta, "s3.perm-*.json")), r.stderr)
 
 for name in ("s1.tu1.json", "s1.vez.json", "s9.tu1.json"):
     with open(os.path.join(pasta, name), "w", encoding="utf-8") as handle:
@@ -98,6 +114,8 @@ check("the owner's prompt clears every marker of the session and leaves the othe
 r = run({"hook_event_name": "SessionEnd", "session_id": "s9", "cwd": projeto}, pasta)
 left = sorted(os.path.basename(p) for p in glob.glob(os.path.join(pasta, "*.json")))
 check("the session's end clears its markers", quiet(r) and not any(name.startswith("s9.") for name in left), left)
+with open(os.path.join(pasta, "s2.vez.json"), "w", encoding="utf-8") as handle:
+    handle.write("{}")
 r = run({"hook_event_name": "SessionEnd", "session_id": "s", "cwd": projeto}, pasta)
 check("a session id that prefixes another's clears only its own", quiet(r) and "s2.vez.json" in
       [os.path.basename(p) for p in glob.glob(os.path.join(pasta, "*.json"))], r.stderr)

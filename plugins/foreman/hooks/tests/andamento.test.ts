@@ -594,6 +594,7 @@ function markers(on, files, log) {
   // the question marker espera.py wrote for this very call, under its tool_use_id
   on('tool.call', (_$, e) => {
     if (log.question) files[`s-1.${e.tool_use_id}.json`] = '{}'
+    if (log.callFails) throw new Error('refused')
     return { result: { text: 'ok' } }
   })
 }
@@ -622,4 +623,13 @@ test('a marker that cannot be removed or read leaves the tool call as it was', a
   markers(on, { 's-1.perm-aaa.json': 'not json' }, log)
   const answer = await $.tool.call({ tool: 'Bash', command: 'npm test' })
   expect(answer.result).toEqual({ text: 'ok' })
+})
+
+test('a tool call that fails still takes its marker away, and fails as it did', async ($, on) => {
+  const log = { removed: [] as string[], removeFails: false, question: true, callFails: true }
+  const files = { 's-1.perm-aaa.json': JSON.stringify({ tipo: 'permissao', ferramenta: 'Bash', alvo: 'npm test' }) }
+  markers(on, files, log)
+  const answer = await $.tool.call({ tool: 'Bash', command: 'npm test' }).catch((error) => ({ error }))
+  expect(log.removed.some((path) => path.endsWith('h/espera/s-1.perm-aaa.json'))).toBe(true)
+  expect(JSON.stringify(answer)).not.toContain('"text":"ok"')
 })

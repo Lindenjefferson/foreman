@@ -29,7 +29,7 @@
 // For the hub's session watch it also takes away, once a tool call returns (a subagent's too), the wait markers
 // hooks/espera.py wrote for it: <session>.<tool_use_id>.json (a question) and each <session>.perm-*.json whose
 // "ferramenta" and "alvo" are that call's tool and its command, file_path, path or url, in process, as a hook per tool
-// call would cost a process each. A marker it cannot read or remove leaves the call as it was.
+// call would cost a process each, also when the call fails. A marker it cannot read or remove leaves the call as it was.
 
 const PANE = 'andamento'
 const POLL_MS = 5000
@@ -496,11 +496,13 @@ async function clearWait($, e) {
 
 export function register(on) {
   on('tool.call', async ($, e, next) => {
-    const result = await next(e)
     try {
-      await clearWait($, e)
-    } catch {}
-    return result
+      return await next(e)
+    } finally {
+      try {
+        await clearWait($, e)
+      } catch {}
+    }
   })
 
   on('session.start', async ($, e, next) => {

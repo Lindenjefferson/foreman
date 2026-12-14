@@ -10,14 +10,15 @@ fixes it in tests), "texto" one line of at most 300 characters. pasta() names th
 - PermissionRequest: tipo "permissao", id perm-<12 hex of sha1 of the tool name and its input> (the event carries no
   tool_use_id); the text names the tool and its command, path or input, and "ferramenta" and "alvo" (the input's
   command, file_path, path or url, else "") let andamento.js find the marker when that call returns.
-- Stop: tipo "vez", id "vez", only when the turn waits for the owner: never in a folder with
-  .superpowers/ledger.jsonl (in a delivery the owner's wait is the ledger's ask step, which hub.py reads), nor with
-  stop_hook_active (a Stop hook kept the turn going), nor when the turn's last assistant block in the transcript (its
-  last 64 KB) is a SendMessage call (that answer went to the hub already). The text is the last text block.
+- Stop: tipo "vez", id "vez", unless stop_hook_active (a Stop hook kept the turn going) or a SendMessage call since
+  the turn's last prompt in the transcript (its last 64 KB; that answer went to the hub already): then the session's
+  vez marker is removed instead. The text is last_assistant_message, else the turn's last text block. hub.py leaves
+  a vez out while the project's delivery runs (there the owner's wait is the ledger's ask step).
+- A PermissionRequest of AskUserQuestion or ExitPlanMode writes nothing: their question marker covers it.
 - UserPromptSubmit and SessionEnd: remove every marker of the session. The andamento.js mod removes the marker of a
   tool call once it returns, in process (a hook per tool call would cost a process each).
 session_id and the id match [A-Za-z0-9._-]{1,100}, else nothing is written or removed. The hook never blocks and never
-prints: any failure exits 0."""
+prints: any failure exits 0; a write or removal a reader holds on Windows is retried a few times. A write or removal a reader holds on Windows is retried a few times."""
 import datetime
 import glob
 import hashlib
@@ -26,11 +27,13 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 SAFE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 QUESTIONS = ("AskUserQuestion", "ExitPlanMode")
 TAIL = 64 * 1024
 CAP = 300
+RETRIES = 8
 TARGETS = ("command", "file_path", "path", "url")  # the input key a permission marker is matched by; andamento.js too
 
 
@@ -49,8 +52,9 @@ def line(text):
     return " ".join(str(text or "").split())[:CAP]
 
 
-def last_blocks(path):
-    """The content blocks of the transcript's assistant messages, in order, from its last TAIL bytes."""
+def turn_blocks(path):
+    """The content blocks of the assistant messages since the last prompt that was not only tool results, in order,
+    from the transcript's last TAIL bytes."""
     blocks = []
     try:
         with open(path, "rb") as handle:
@@ -64,10 +68,13 @@ def last_blocks(path):
             row = json.loads(raw)
         except ValueError:
             continue
-        if not isinstance(row, dict) or row.get("type") != "assistant" or row.get("isSidechain"):
+        if not isinstance(row, dict) or row.get("isSidechain"):
             continue
         content = (row.get("message") or {}).get("content")
-        if isinstance(content, list):
+        if row.get("type") == "user" and (isinstance(content, str) or isinstance(content, list) and any(
+                isinstance(block, dict) and block.get("type") != "tool_result" for block in content)):
+            blocks = []  # a prompt starts the turn
+        elif row.get("type") == "assistant" and isinstance(content, list):
             blocks.extend(block for block in content if isinstance(block, dict))
     return blocks
 
@@ -81,19 +88,34 @@ def write(sessao, ident, payload, tipo, texto, extra=None):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             json.dump(data, out, ensure_ascii=False)
-        os.replace(temp, os.path.join(folder, f"{sessao}.{ident}.json"))
+        retried(lambda: os.replace(temp, os.path.join(folder, f"{sessao}.{ident}.json")))
     except BaseException:
         if os.path.exists(temp):
             os.remove(temp)
         raise
 
 
+def retried(action):
+    """Runs action, again a few times on PermissionError: on Windows a reader (hub.py) holding the file blocks it."""
+    for attempt in range(RETRIES):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == RETRIES - 1:
+                raise
+            time.sleep(0.05)
+
+
+def remove(path):
+    try:
+        retried(lambda: os.remove(path))
+    except FileNotFoundError:
+        pass
+
+
 def clear(sessao):
     for path in glob.glob(os.path.join(glob.escape(pasta()), f"{sessao}.*.json")):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+        remove(path)
 
 
 def question_text(tool, given):
@@ -117,15 +139,13 @@ def turn_text(payload):
     """The text of a turn that waits for the owner, or None when it does not."""
     if payload.get("stop_hook_active"):
         return None
-    if os.path.isfile(os.path.join(str(payload.get("cwd") or ""), ".superpowers", "ledger.jsonl")):
-        return None
-    blocks = last_blocks(payload.get("transcript_path")) if payload.get("transcript_path") else []
-    last = next((block for block in reversed(blocks) if block.get("type") in ("text", "tool_use")), None)
-    if last and last.get("type") == "tool_use" and last.get("name") == "SendMessage":
+    blocks = turn_blocks(payload.get("transcript_path")) if payload.get("transcript_path") else []
+    if any(block.get("type") == "tool_use" and block.get("name") == "SendMessage" for block in blocks):
         return None
     if payload.get("last_assistant_message"):
         return payload["last_assistant_message"]
-    return last.get("text", "") if last and last.get("type") == "text" else ""
+    texts = [block.get("text", "") for block in blocks if block.get("type") == "text"]
+    return texts[-1] if texts else ""
 
 
 def main():
@@ -142,7 +162,7 @@ def main():
             given = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
             if SAFE.fullmatch(ident):
                 write(sessao, ident, payload, "pergunta", question_text(payload["tool_name"], given))
-        elif event == "PermissionRequest":
+        elif event == "PermissionRequest" and payload.get("tool_name") not in QUESTIONS:
             ident, texto, extra = permission(payload)
             if SAFE.fullmatch(ident):
                 write(sessao, ident, payload, "permissao", texto, extra)
@@ -150,6 +170,8 @@ def main():
             texto = turn_text(payload)
             if texto is not None:
                 write(sessao, "vez", payload, "vez", texto)
+            else:  # a turn that goes on, or answered the hub: no marker left from an earlier stop of it
+                remove(os.path.join(pasta(), f"{sessao}.vez.json"))
     except Exception:
         pass
 

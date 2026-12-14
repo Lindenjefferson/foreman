@@ -14,6 +14,18 @@ O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `
   O marcador sai com a resposta do dono (`UserPromptSubmit`), com o fim da sessão e, no mod `andamento.js`, quando a ferramenta respondida termina. A decisão pendente da entrega vem do ledger. No hub, `hub.py esperas` roda em segundo plano, só lendo, e termina quando uma espera passa de 10 s (pergunta, permissão, decisão) ou 45 s (vez encerrada). A skill do hub conta ao dono e religa com `--vistos`. O `status` lista as esperas de cada projeto. `hub.py set --esperas off` desliga a vigia. Número: minutos entre a sessão começar a esperar e o aviso no hub (meta: até 1 min para pergunta e permissão).
 - **Exceção à regra de só leitura do mod** (decisão do dono): o `andamento.js` ganha um hook `tool.call` que passa a chamada sem mudar nada e só remove marcadores da pasta de espera. O teste de integridade trava exatamente essa forma. Um hook Python por ferramenta custaria uns 130 ms por chamada.
 
+O lote passou por uma revisão Fable, que achou e esta versão já corrige:
+- uma espera repetida da mesma sessão nunca era avisada de novo (o id agora leva a hora do marcador, e o que deixa de esperar sai dos vistos);
+- a vez encerrada calada em qualquer projeto que já teve entrega (agora só enquanto a entrega corre, pelo ledger);
+- a resposta ao hub seguida de texto avisada como espera;
+- o marcador de vez que sobrava quando outro hook segurava a vez;
+- o marcador que sobrava quando a chamada da ferramenta falhava;
+- a decisão avisada de novo a cada escrita no ledger;
+- o laço que reexecutava o `espera.py` e rodava o `ledger.py` em série a cada 30 s (agora só quando o ledger muda);
+- o registro lido uma vez só;
+- o `--intervalo` inválido;
+- um teste de integridade que travava a grafia, e não o comportamento, do hook do mod.
+
 O prompt da skill do hub cresceu uma linha, a do passo que liga a vigia, que é comportamento novo.
 
 **Ao atualizar:** cada projeto só passa a avisar depois de atualizado e de um `/reload-plugins` na janela dele; um projeto numa versão anterior não grava marcador e fica fora da vigia. O hub que tinha um script improvisado de vigia em segundo plano (que lia `~/.claude/sessions`) pode pará-lo e apagá-lo: o `hub.py esperas` o substitui.

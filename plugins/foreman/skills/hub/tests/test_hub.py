@@ -1136,14 +1136,23 @@ check("ESPERAS a project registered outside the root gets the marker of its fold
       "x | permissao | 2 min | Bash: npm test" in waits, out(r))
 check("ESPERAS the hub root, a folder of no project, a marker past 12 h and a broken marker are left out",
       len(waits) == 3, out(r))
-check("ESPERAS the last line lists the ids it told", seen.startswith("vistos: ") and
-      set(seen.split(" ", 1)[1].split(",")) == {"s1.tu1", "s3.vez", "s6.perm-abc"}, seen)
+check("ESPERAS the last line lists the ids it told, each the marker's name and time", seen.startswith("vistos: ") and
+      set(seen.split(" ", 1)[1].split(",")) == {"s1.tu1@2029-12-31T23:59:49Z", "s3.vez@2029-12-31T23:59:10Z", "s6.perm-abc@2029-12-31T23:58:00Z"}, seen)
 check("ESPERAS writes nothing", tree(w0, ESPERA) == before, sorted(set(tree(w0, ESPERA)) ^ set(before)))
-r, waits, seen2 = esperas(w0, "--vistos", "s1.tu1,s3.vez,s6.perm-abc,gone.vez")
+told = "s1.tu1@2029-12-31T23:59:49Z,s3.vez@2029-12-31T23:59:10Z,s6.perm-abc@2029-12-31T23:58:00Z"
+r, waits, seen2 = esperas(w0, "--vistos", told + ",gone.vez@2029-12-31T23:00:00Z")
 check("ESPERAS --vistos silences what was told; vistos keeps the live ids and drops the gone ones",
-      r.returncode == 0 and waits == [] and set(seen2.split(" ", 1)[1].split(",")) == {"s1.tu1", "s3.vez", "s6.perm-abc"},
-      out(r))
-r, waits, _ = esperas(w0, "--vistos", "s1.tu1,s3.vez,s6.perm-abc", agora="2030-01-01T00:00:31Z")
+      r.returncode == 0 and waits == [] and set(seen2.split(" ", 1)[1].split(",")) == set(told.split(",")), out(r))
+wait("s3.vez", wa, "vez", "2029-12-31T23:59:00Z", "De novo: sigo?")
+r, waits, _ = esperas(w0, "--vistos", told)
+check("ESPERAS the same session waiting again (a new marker under the same name) is told again",
+      waits == ["a | vez | 1 min | De novo: sigo?"], out(r))
+wait("s3.vez", wa, "vez", "2029-12-31T23:59:10Z", "Feito, sigo?")
+wait("bad name!", wa, "pergunta", "2029-12-31T23:59:00Z")
+r, waits, _ = esperas(w0, "--vistos", told)
+check("ESPERAS a marker whose name is not a hook's is left out", waits == [], out(r))
+os.remove(os.path.join(ESPERA, "bad name!.json"))
+r, waits, _ = esperas(w0, "--vistos", told, agora="2030-01-01T00:00:31Z")
 check("ESPERAS a wait that comes of age after a re-arm is told then", [x.split(" | ")[1] for x in waits] == ["vez",
       "pergunta"] or sorted(x.split(" | ")[1] for x in waits) == ["pergunta", "vez"], out(r))
 r, d = status(w0)
@@ -1161,15 +1170,32 @@ lg(pw, "add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE")
 lg(pw, "add", "--agent", "reviewer", "--verdict", "FAIL", "--important", "1", "--origin", "execution=1")
 ledger_file = os.path.join(pw, ".superpowers", "ledger.jsonl")
 os.utime(ledger_file, (1893455989, 1893455989))  # 2029-12-31T23:59:49Z
+wait("s10.vez", os.path.join(pw, "src"), "vez", "2029-12-31T23:59:00Z", "Feito o T1.")
 r, waits, seen = esperas(w1)
-check("ESPERAS a delivery's ask step past 10 s is a decisao, its id the ledger's mtime",
+check("ESPERAS a delivery's ask step past 10 s is a decisao; a turn's end while the delivery runs is left out",
       waits == ["c | decisao | 0 min | reviewer still fails after a fix round: ask the user"]
-      and seen == "vistos: c@1893455989", out(r))
-r, waits, _ = esperas(w1, "--vistos", "c@1893455989")
-check("ESPERAS the same decision is not told again", waits == [], out(r))
+      and seen.startswith("vistos: c@decisao-"), out(r))
+decided = seen.split(" ", 1)[1]
+os.utime(ledger_file, (1893455900, 1893455900))
+r, waits, _ = esperas(w1, "--vistos", decided)
+check("ESPERAS the same decision is not told again when only the ledger's time changed", waits == [], out(r))
 os.utime(ledger_file, (1893455995, 1893455995))
 r, waits, _ = esperas(w1)
 check("ESPERAS a decision under 10 s waits", waits == [], out(r))
+w3 = root()
+pl = gitproj(w3, "d")
+write(os.path.join(pl, ".superpowers", "ledger.jsonl"), "{not json\n")
+wait("s11.vez", pl, "vez", "2029-12-31T23:59:00Z", "Pronto.")
+r, waits, _ = esperas(w3)
+check("ESPERAS a project whose ledger runs no delivery (unreadable here) still tells a turn's end",
+      waits == ["d | vez | 1 min | Pronto."], out(r))
+for bad in ("nan", "inf", "-1"):
+    r = run(w3, "esperas", "--intervalo", bad, "--voltas", "1")
+    check(f"ESPERAS --intervalo {bad} is refused", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
+run(w3, "set", "--esperas", "off")
+r, waits, seen = esperas(w3)
+check("ESPERAS with the watch turned off in the registry it exits at once, telling nothing",
+      r.returncode == 0 and waits == [] and seen == "esperas: off", out(r))
 
 w2 = root()
 r = run(w2, "set", "--esperas", "off")
