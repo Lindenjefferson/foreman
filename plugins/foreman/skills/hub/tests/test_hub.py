@@ -3,6 +3,8 @@ import json, os, shutil, subprocess, sys, tempfile
 HUB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hub.py")
 os.environ["FOREMAN_MEMORIA"] = os.path.join(tempfile.mkdtemp(prefix="hub memoria "), "memoria.json")  # never the real machine file
 os.environ["FOREMAN_ABRIR"] = os.path.join(tempfile.mkdtemp(prefix="hub abrir "), "none.json")  # never the machine's
+ESPERA = os.path.join(tempfile.mkdtemp(prefix="hub espera "), "espera")
+os.environ["FOREMAN_ESPERA"] = ESPERA  # never the machine's wait markers
 results = []
 
 
@@ -1090,6 +1092,91 @@ r = run(v, "abrir", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
 check("VIGIA abrir needs --projeto or --vigia", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
 r = run(v, "abrir", "--projeto", "a", "--vigia", "--mostrar", sistema="nt", env={**os.environ, "PATH": fake})
 check("VIGIA --projeto and --vigia exclude each other", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
+
+# Session watch: hub.py esperas reads the wait markers hooks/espera.py writes, and the ledger's ask step
+def wait(name, cwd, tipo, em, texto="q", raw=None):
+    write(os.path.join(ESPERA, f"{name}.json"), raw if raw is not None else json.dumps(
+        {"sessao": name.split(".")[0], "cwd": cwd, "tipo": tipo, "texto": texto, "em": em}))
+
+
+def esperas(raiz, *args, agora="2030-01-01T00:00:00Z"):
+    r = run(raiz, "esperas", "--voltas", "1", "--intervalo", "0", *args, agora=agora)
+    lines = r.stdout.strip().splitlines()
+    return r, lines[:-1], (lines[-1] if lines else "")
+
+
+w0 = root()
+wa = os.path.join(w0, "a")
+marker(w0, "a")
+fora = os.path.realpath(tempfile.mkdtemp(prefix="hub fora "))
+marker(fora, "x")
+run(w0, "add", "--nome", "x", "--pasta", os.path.join(fora, "x"))
+shutil.rmtree(ESPERA, ignore_errors=True)
+r, waits, seen = esperas(w0)
+check("ESPERAS with no marker folder: exit 0 and only the vistos line", r.returncode == 0 and waits == []
+      and seen == "vistos:", out(r))
+wait("s1.tu1", os.path.join(wa, "sub", "dir"), "pergunta", "2029-12-31T23:59:49Z", "Qual conta?\nlinha 2")
+wait("s1.tu2", wa, "pergunta", "2029-12-31T23:59:55Z")
+wait("s2.vez", wa, "vez", "2029-12-31T23:59:30Z")
+wait("s3.vez", wa, "vez", "2029-12-31T23:59:10Z", "Feito, sigo?")
+wait("s4.tu1", w0, "pergunta", "2029-12-31T23:00:00Z")
+wait("s5.tu1", os.path.realpath(tempfile.gettempdir()), "pergunta", "2029-12-31T23:00:00Z")
+wait("s6.perm-abc", os.path.join(fora, "x"), "permissao", "2029-12-31T23:58:00Z", "Bash: npm test")
+wait("s7.tu1", wa, "pergunta", "2029-12-31T11:00:00Z")
+wait("s8.tu1", wa, "pergunta", "", raw="{not json")
+wait("s9.tu1", wa, "pergunta", "", raw=json.dumps({"cwd": wa}))
+before = tree(w0, ESPERA)
+r, waits, seen = esperas(w0)
+check("ESPERAS a question past 10 s in a project's subfolder is told, as one cleaned line", r.returncode == 0 and
+      "a | pergunta | 0 min | Qual conta? linha 2" in waits, out(r))
+check("ESPERAS a question under 10 s and a turn under 45 s wait; a turn past 45 s is told",
+      not any("s1.tu2" in x for x in seen.split()) and "a | vez | 0 min | Feito, sigo?" in waits
+      and len([x for x in waits if " | vez | " in x]) == 1, out(r))
+check("ESPERAS a project registered outside the root gets the marker of its folder",
+      "x | permissao | 2 min | Bash: npm test" in waits, out(r))
+check("ESPERAS the hub root, a folder of no project, a marker past 12 h and a broken marker are left out",
+      len(waits) == 3, out(r))
+check("ESPERAS the last line lists the ids it told", seen.startswith("vistos: ") and
+      set(seen.split(" ", 1)[1].split(",")) == {"s1.tu1", "s3.vez", "s6.perm-abc"}, seen)
+check("ESPERAS writes nothing", tree(w0, ESPERA) == before, sorted(set(tree(w0, ESPERA)) ^ set(before)))
+r, waits, seen2 = esperas(w0, "--vistos", "s1.tu1,s3.vez,s6.perm-abc,gone.vez")
+check("ESPERAS --vistos silences what was told; vistos keeps the live ids and drops the gone ones",
+      r.returncode == 0 and waits == [] and set(seen2.split(" ", 1)[1].split(",")) == {"s1.tu1", "s3.vez", "s6.perm-abc"},
+      out(r))
+r, waits, _ = esperas(w0, "--vistos", "s1.tu1,s3.vez,s6.perm-abc", agora="2030-01-01T00:00:31Z")
+check("ESPERAS a wait that comes of age after a re-arm is told then", [x.split(" | ")[1] for x in waits] == ["vez",
+      "pergunta"] or sorted(x.split(" | ")[1] for x in waits) == ["pergunta", "vez"], out(r))
+r, d = status(w0)
+check("ESPERAS status lists each project's waits, and a project with one comes first", r.returncode == 0
+      and [x["tipo"] for x in proj(d, "a")["esperas"]] == ["pergunta", "vez"] and names(d)[0] in ("a", "x"), out(r))
+r = run(w0, "status")
+check("ESPERAS the text status names each wait of a project", "session waits: pergunta 0 min: Qual conta? linha 2"
+      in r.stdout, out(r))
+
+w1 = root()
+pw = gitproj(w1, "c")
+lg(pw, "start", "--slug", "s")
+lg(pw, "add", "--agent", "reviewer", "--verdict", "FAIL", "--important", "1", "--origin", "execution=1")
+lg(pw, "add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE")
+lg(pw, "add", "--agent", "reviewer", "--verdict", "FAIL", "--important", "1", "--origin", "execution=1")
+ledger_file = os.path.join(pw, ".superpowers", "ledger.jsonl")
+os.utime(ledger_file, (1893455989, 1893455989))  # 2029-12-31T23:59:49Z
+r, waits, seen = esperas(w1)
+check("ESPERAS a delivery's ask step past 10 s is a decisao, its id the ledger's mtime",
+      waits == ["c | decisao | 0 min | reviewer still fails after a fix round: ask the user"]
+      and seen == "vistos: c@1893455989", out(r))
+r, waits, _ = esperas(w1, "--vistos", "c@1893455989")
+check("ESPERAS the same decision is not told again", waits == [], out(r))
+os.utime(ledger_file, (1893455995, 1893455995))
+r, waits, _ = esperas(w1)
+check("ESPERAS a decision under 10 s waits", waits == [], out(r))
+
+w2 = root()
+r = run(w2, "set", "--esperas", "off")
+check("ESPERAS set --esperas off is kept in the registry and shown by status", r.returncode == 0
+      and status(w2)[1].get("esperas") is False, out(r))
+r = run(w2, "set", "--projeto", "a", "--esperas", "on")
+check("ESPERAS --esperas is the hub's, never a project's", r.returncode == 1 and r.stderr.startswith("usage"), out(r))
 
 failed = results.count(False)
 print(("ALL PASS" if not failed else "FAILED") + f" ({len(results) - failed}/{len(results)})")

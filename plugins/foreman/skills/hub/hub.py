@@ -7,9 +7,9 @@ Commands
   init                                                        creates <root>/.superpowers/hub.json
   status  [--json]                                            the projects, from the scan and the registry
   add     --nome <n> --pasta <p> [--conta <c>] [--abrir <cmd>]   registers a project outside the root
-  set     [--projeto <n>] [--conta <c>] [--abrir <cmd>] [--bg on|off] [--vigia on|off]
-                                                              without --projeto: the global abrir and bg, and
-                                                              whether status offers the plugin watch
+  set     [--projeto <n>] [--conta <c>] [--abrir <cmd>] [--bg on|off] [--vigia on|off] [--esperas on|off]
+                                                              without --projeto: the global abrir and bg, whether
+                                                              status offers the plugin watch, and the session watch
   remove  --projeto <n>                                       drops a registry entry
   set     --projeto <n> --prioridade <N>                      the project's memory priority (higher goes first)
   liberar --projeto <n> [--rotulo <r>]                        frees a memory reservation that a dead session left
@@ -17,6 +17,8 @@ Commands
   delegate --projeto <n> [--nao-entregue]                     stores the request (text on stdin, first 200 chars)
   abrir   (--projeto <n> | --vigia) [--conta <c>] [--mostrar] opens the project's session, or the plugin watch's
                                                               (vigia); --conta for this opening; --mostrar only prints
+  esperas [--vistos <ids>] [--intervalo <s>]                  waits until a project's session waits for the owner (the
+                                                              hub's session watch), prints it and exits
   claim   --sessao <id> [--espera <s>]                        makes the session the owner (dono) of the hub; only
                                                               session-start.py calls it. sessoes keeps the last five;
                                                               the id matches [A-Za-z0-9._-]{1,100}, --espera is the lock wait
@@ -89,13 +91,26 @@ Git for Windows sh, a value starting with / is rewritten as an MSYS path. wt.exe
 in the folder is escaped. Writing commands hold <root>/.superpowers/hub.lock, which holds its owner's token (a lock older than 30 s is taken
 over; a lock is only ever removed by the token that wrote or read it). "bg" in status is that effective value.
 
+Session watch: hooks/espera.py, in each project's session, writes a marker per wait for the owner in its folder
+(FOREMAN_ESPERA, default ~/.foreman/espera; espera.py's docstring has the format). A marker counts for the project
+whose folder holds its cwd (the deepest one; the hub root is no project), once it is old enough: 10 s for a question
+(pergunta) or a permission (permissao), 45 s for a turn that ended (vez); one older than 12 h, or that cannot be read,
+is left out. A delivery's ask step (as status reads it) is a decisao 10 s after the ledger.jsonl last changed, its id
+<project>@<that mtime in whole seconds>. status lists each project's markers under "esperas" ([{"id", "tipo",
+"texto", "minutos"}]) and puts a project with one first, and "esperas" at the top is false after set --esperas off.
+esperas reads the markers every --intervalo seconds (default 2) and the deliveries every 30 s, and exits 0 as soon as
+a wait not in --vistos (comma-separated ids) counts: one line "<project> | <tipo> | <minutes> min | <text>" per wait,
+the text cleaned like a project's (300 characters), then "vistos: <ids>", the ids of --vistos that are still waiting
+and the ones just told, which the hub passes back to re-arm it. It writes nothing and takes no lock; --voltas N (for
+tests) stops after N reads with only the vistos line.
+
 Errors (code, exit): unknown-project 1 (lists the names), missing-folder 1, conta-needed 1, unknown-account 1,
 no-vigia 1, bad-opener 1 (an account asked for, and the machine's opener file cannot be read), is-project 1 (any command but status, in a
 folder with .superpowers/ledger.jsonl), exists 1 (name taken, or the folder is the root or already named), bad-name 1, usage 1 (also a bad
 argument or a --raiz that is not a folder), open-failed 1, half-update 1, busy 1 (hub.lock stayed held for 10 s; the message names the file,
 which can be deleted when no hub command is running), bad-memory 1 (the memory file is not valid; nothing was overwritten), bad-registry 2 (nothing was overwritten).
 """
-import argparse, contextlib, datetime, json, math, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, datetime, importlib.util, json, math, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PLUGIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
@@ -128,8 +143,7 @@ def valid(d):
         return False
     if not isinstance(d.get("sessoes", []), list) or not all(isinstance(x, str) for x in d.get("sessoes", [])):
         return False
-    if not (d.get("bg") is None or isinstance(d["bg"], bool)) or not (d.get("vigia") is None
-                                                                      or isinstance(d["vigia"], bool)):
+    if not all(d.get(k) is None or isinstance(d[k], bool) for k in ("bg", "vigia", "esperas")):
         return False
     for e in d.get("projetos", {}).values():
         if not isinstance(e, dict) or not (e.get("bg") is None or isinstance(e["bg"], bool)):
@@ -348,6 +362,96 @@ def efetivo_bg(e, dados, sistema):
     return sistema == "posix"
 
 
+ATRASO = {"pergunta": 10, "permissao": 10, "vez": 45, "decisao": 10}  # seconds before a wait is told
+LIMITE = 12 * 3600  # a marker older than this is a session that died without SessionEnd
+DECISOES = 30  # seconds between two reads of the deliveries' ask steps
+
+
+def espera_pasta():
+    spec = importlib.util.spec_from_file_location("espera", os.path.join(PLUGIN, "hooks", "espera.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.pasta()
+
+
+def same(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
+def dono_de(cwd, pastas):
+    """The project whose folder holds cwd (the deepest), or None."""
+    alvo, melhor = same(cwd), None
+    for nome, pasta in pastas.items():
+        p = same(pasta)
+        if (alvo == p or alvo.startswith(p.rstrip(os.sep) + os.sep)) and (melhor is None or len(p) > len(melhor[1])):
+            melhor = (nome, p)
+    return melhor and melhor[0]
+
+
+def marcadores(pastas, agora):
+    """The live wait markers of the projects, old enough to tell: [{"id", "projeto", "tipo", "texto", "minutos"}]."""
+    now, achados = utc(agora), []
+    try:
+        nomes = sorted(os.listdir(espera_pasta()))
+    except OSError:
+        return achados
+    for nome in nomes:
+        if not nome.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(espera_pasta(), nome), encoding="utf-8") as f:
+                m = json.load(f)
+            em, tipo = utc(m["em"]), m["tipo"]
+            idade = (now - em).total_seconds()
+            projeto = dono_de(str(m["cwd"]), pastas)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if projeto and tipo in ATRASO and ATRASO[tipo] <= idade <= LIMITE:
+            achados.append({"id": nome[:-5], "projeto": projeto, "tipo": tipo, "texto": clean(m.get("texto", ""), 300),
+                            "minutos": int(idade // 60)})
+    return achados
+
+
+def decisoes(pastas, agora):
+    """The deliveries whose ledger asks the owner, 10 s after it last changed: waits of tipo decisao."""
+    now, achados = utc(agora), []
+    for nome, pasta in sorted(pastas.items()):
+        try:
+            entrega = entrega_de(pasta)
+            if not entrega or not entrega["espera"]:
+                continue
+            mtime = os.path.getmtime(os.path.join(pasta, ".superpowers", "ledger.jsonl"))
+        except Exception:  # one project never stops the watch
+            continue
+        idade = now.timestamp() - mtime
+        if ATRASO["decisao"] <= idade <= LIMITE:
+            achados.append({"id": f"{nome}@{int(mtime)}", "projeto": nome, "tipo": "decisao",
+                            "texto": clean("; ".join(entrega["espera"]), 300), "minutos": int(idade // 60)})
+    return achados
+
+
+def cmd_esperas(a, raiz, dados):
+    vistos = [x for x in (a.vistos or "").split(",") if x]
+    feitas, lidas, voltas = None, None, 0
+    while True:
+        agora = a.agora or now()
+        todos, _ = known(raiz, dados)
+        pastas = {clean(n): p for n, (p, _) in todos.items() if os.path.isdir(p)}
+        if lidas is None or time.monotonic() - lidas >= DECISOES:
+            feitas, lidas = decisoes(pastas, agora), time.monotonic()
+        vivas = marcadores(pastas, agora) + feitas
+        ids = {w["id"] for w in vivas}
+        novas = [w for w in vivas if w["id"] not in vistos]
+        voltas += 1
+        if novas or (a.voltas and voltas >= a.voltas):
+            for w in novas:
+                print(f"{w['projeto']} | {w['tipo']} | {w['minutos']} min | {w['texto']}")
+            seen = [x for x in vistos if x in ids] + [w["id"] for w in novas]
+            print(("vistos: " + ",".join(seen)) if seen else "vistos:")
+            return
+        time.sleep(max(a.intervalo, 0))
+
+
 def utc(t):
     try:
         d = datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
@@ -378,6 +482,7 @@ def estado_de(e, pasta, agora):
 def listing(raiz, dados, agora, sistema):
     todos, avisos = known(raiz, dados)
     projetos = []
+    waits = marcadores({n: p for n, (p, _) in todos.items() if os.path.isdir(p)}, agora)
     for n in sorted(todos, key=str.casefold):
         pasta, origem = todos[n]
         e = dados["projetos"].get(find(n, dados["projetos"]) or n, {})
@@ -402,16 +507,18 @@ def listing(raiz, dados, agora, sistema):
         projetos.append({"nome": clean(n), "pasta": pasta, "conta": e.get("conta"),
                          "bg": efetivo_bg(e, dados, sistema), "origem": origem,
                          "kickoff": os.path.isfile(os.path.join(pasta, "CLAUDE.md")), "avisos": av,
-                         "entrega": entrega, "pedido": e.get("pedido"), "estado": estado, "minutos": minutos})
+                         "entrega": entrega, "pedido": e.get("pedido"), "estado": estado, "minutos": minutos,
+                         "esperas": [{k: w[k] for k in ("id", "tipo", "texto", "minutos")} for w in waits
+                                     if w["projeto"] == n]})
     for n, e in sorted(dados["projetos"].items(), key=lambda kv: kv[0].casefold()):
         if not find(n, todos):  # a stub of a scanned project whose folder is gone
             projetos.append({"nome": clean(n), "pasta": None, "conta": e.get("conta"),
                              "bg": efetivo_bg(e, dados, sistema), "origem": "varredura", "kickoff": False,
                              "avisos": ["missing-folder"], "entrega": None, "pedido": e.get("pedido"),
-                             "estado": e.get("estado"), "minutos": None})
+                             "estado": e.get("estado"), "minutos": None, "esperas": []})
 
     def rank(p):  # the owner's turn first, then what got no answer, then the rest (stable)
-        return 0 if (p["entrega"] or {}).get("espera") else 1 if p["estado"] == "sem-resposta" else 2
+        return 0 if (p["entrega"] or {}).get("espera") or p["esperas"] else 1 if p["estado"] == "sem-resposta" else 2
 
     projetos.sort(key=rank)
     try:
@@ -425,7 +532,8 @@ def listing(raiz, dados, agora, sistema):
         avisos.append(f"memoria unreadable: {memoria.path()}")
     nomes = maquina(avisos).get("contas")
     return {"raiz": raiz, "dono": dados.get("dono"), "avisos": [clean(w) for w in avisos], "projetos": projetos,
-            "memoria": mem, "contas": [clean(n) for n in nomes] if nomes else None, "vigia": vigia(raiz, dados)}
+            "memoria": mem, "contas": [clean(n) for n in nomes] if nomes else None, "vigia": vigia(raiz, dados),
+            "esperas": dados.get("esperas") is not False}
 
 
 def cmd_init(a, raiz, dados):
@@ -469,6 +577,7 @@ def cmd_status(a, raiz, dados):
         if p["estado"] == "sem-resposta":
             extra += [f"no answer for {p['minutos']} min: the message may be held in the project's window; approve "
                       "there or send it again"]
+        extra += [f"session waits: {w['tipo']} {w['minutos']} min: {w['texto']}" for w in p["esperas"]]
         if en:
             extra += [f"delivery {en['slug']}"] + [f"waits: {t}" for t in en["espera"]]
             extra += (["autonomous"] if en["autonomo"] else []) + (["paused"] if en["pausada"] else [])
@@ -539,9 +648,11 @@ def cmd_set(a, raiz, dados):
             dados["bg"] = a.bg == "on"
         if a.vigia:
             dados["vigia"] = a.vigia == "on"
+        if a.esperas:
+            dados["esperas"] = a.esperas == "on"
     else:
-        if a.vigia:
-            raise Refuse("usage", "--vigia is the hub's, never a project's")
+        if a.vigia or a.esperas:
+            raise Refuse("usage", "--vigia and --esperas are the hub's, never a project's")
         todos, _ = known(raiz, dados)
         n = resolve(a.projeto, todos, dados)
         e = dados["projetos"].setdefault(find(n, dados["projetos"]) or n, {})  # a scanned project gets no "pasta"
@@ -736,6 +847,7 @@ def main(argv=None):
     p.add_argument("--abrir")
     p.add_argument("--bg", choices=["on", "off"])
     p.add_argument("--vigia", choices=["on", "off"])
+    p.add_argument("--esperas", choices=["on", "off"])
     p.add_argument("--estado", choices=["respondido"])
     p.add_argument("--prioridade", type=int)
     p.set_defaults(fn=cmd_set)
@@ -754,6 +866,11 @@ def main(argv=None):
     p.add_argument("--conta")
     p.add_argument("--mostrar", action="store_true")
     p.set_defaults(fn=cmd_abrir)
+    p = sub.add_parser("esperas", parents=[com])
+    p.add_argument("--vistos")
+    p.add_argument("--intervalo", type=float, default=2)
+    p.add_argument("--voltas", type=int, default=0)
+    p.set_defaults(fn=cmd_esperas)
     p = sub.add_parser("claim", parents=[com])
     p.add_argument("--sessao", required=True)
     p.add_argument("--espera", type=float, default=10)  # seconds to wait for hub.lock; the hook passes a short one
