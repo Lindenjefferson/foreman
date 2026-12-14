@@ -91,7 +91,10 @@ session that is not the "dono" is denied hub.py delegate, add, set, remove, libe
 this root"); status and abrir pass. In any session, those writing commands are denied when the root they name
 (--raiz, else the session's directory) has a valid hub.json whose dono is another session (no session_id included);
 a registry with no dono yet (fresh from init) is written by any session, and the next SessionStart claims it.
-hub.py claim is denied in every session, since only the SessionStart hook runs it. Without a session_id, or with no
+hub.py claim is denied in every session, since only the SessionStart hook runs it. A hub session that runs a script
+of the machine's account opener (FOREMAN_ABRIR, as hub.py reads it; a script file of its template, run as a script
+counts above) is asked, not denied: opening goes through hub.py abrir and its account question, and the prompt shows
+the account the command names. Without a session_id, or with no
 valid hub.json that lists it, the session is no hub session; a hub.json or hub.py that fails to load leaves the rest of
 the guard on.
 
@@ -103,7 +106,7 @@ command of its own whether or not a space follows the brace; a backtick before a
 stands between parentheses is read also as an argument of the command around them, which is what PowerShell makes
 of it. Looked through: the call operator `&`, alone or glued to the name; `$name = <command>`, the variable gone
 and the command kept; -Command (any unambiguous prefix), cmd's /c, the first positional argument of powershell.exe
-and a decoded -EncodedCommand, read like a shell's -c; Invoke-Expression or iex, like eval; and Start-Process with
+(past the value of an option such as -ExecutionPolicy) and a decoded -EncodedCommand, read like a shell's -c; Invoke-Expression or iex, like eval; and Start-Process with
 its -ArgumentList. `$env:NAME = value` is read as the assignment it is, in any spacing, as `${env:NAME}` and as a
 Set-Item or New-Item on env:NAME. Not read, so still passing: a flag held in a variable, an alias, splatting, a
 `%VAR%` expanded after `--%` (a flag written out after it still counts) and a command inside double quotes.
@@ -371,9 +374,20 @@ def ps_inner(words):
         if (lower.startswith("-") and len(lower) > 1 and "-command".startswith(lower)) \
                 or lower in PS_COMMAND_FLAGS:
             return " ".join(words[index + 1:])
-        if not lower.startswith(("-", "/")):
+        if not lower.startswith(("-", "/")) and not takes_value(words[index - 1]):
             return " ".join(words[index:])
     return None
+
+
+# powershell.exe options whose value is the next word, matched by any unambiguous prefix (-ex, -w) and -ep
+PS_VALUE = ("-executionpolicy", "-windowstyle", "-version", "-psconsolefile", "-inputformat", "-outputformat",
+            "-configurationname", "-workingdirectory", "-settingsfile", "-custompipename")
+
+
+def takes_value(word):
+    """Whether word is a powershell.exe option that takes the next word as its value, so that word is no command."""
+    lower = word.lower()
+    return lower == "-ep" or len(lower) > 2 and sum(1 for name in PS_VALUE if name.startswith(lower)) == 1
 
 
 def simple_commands(command, powershell=False):
@@ -798,6 +812,33 @@ def hub_registry(folder):
         return None
 
 
+SCRIPT_FILE = re.compile(r"[^/\\]+\.(?:ps1|sh|bash|py|cmd|bat|js|rb|pl)$", re.IGNORECASE)
+
+
+def opener_scripts():
+    """The script files of the machine's account opener (hub.py's maquina, FOREMAN_ABRIR), named as program_name names
+    them; an interpreter (powershell.exe, python) is not one. Empty on any failure, and for an opener with no script
+    file (a command on the PATH)."""
+    try:
+        spec = importlib.util.spec_from_file_location("foreman_hub", HUB)
+        hub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hub)
+        template = re.sub(r"\{(?:pasta|nome|conta)\}", "", hub.maquina([]).get("abrir") or "")
+        words = [word.strip("'\"") for word in shlex.split(template, posix=False)]
+    except (Exception, SystemExit):
+        return set()
+    names = (SCRIPT_FILE.search(word) for word in words)
+    return {program_name(name.group(0)) for name in names if name}
+
+
+def opener_run(command, powershell):
+    """The opener script a command runs (as the program, or the script of an interpreter; reading its file is not
+    running it), or None."""
+    scripts = opener_scripts()
+    return next((program for program, arguments, _ in simple_commands(command, powershell) for script in scripts
+                 if program == script or script_args(program, arguments, script) is not None), None)
+
+
 def hub_session(cwd, session_id):
     """"owner" or "former" when session_id is in sessoes of the first hub.json from cwd upwards that lists it (links
     and junctions resolved); one that is invalid, beside a ledger (that project wins for its own sessions) or does
@@ -1142,6 +1183,13 @@ def main():
                                               "permissionDecisionReason": "This reaches the main branch (a push, a "
                                               "merge into it or a pull request merge): approval 2 is the user's."}},
                       sys.stdout)
+        elif role in ("owner", "former") and opener_run(command, powershell):
+            json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                              "permissionDecisionReason": (
+                                                  "hub session: this runs the machine's account opener by hand, past "
+                                                  "hub.py abrir, which asks the account first (a folder hub.py does "
+                                                  "not know is registered with hub.py add). Open the session in the "
+                                                  "account this command names?")}}, sys.stdout)
         return
     json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                       "permissionDecisionReason": reason}}, sys.stdout)

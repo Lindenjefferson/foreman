@@ -10,7 +10,8 @@ id written anywhere else is cited, a warning ("cited, never defined", with --cri
 item is read as before, every id a criterion (one opening an item of the plan's ## Errata too, as a fix round's
 criteria). A task's criteria, for --criteria, are those with a segment that is the
 task id or ends with it right after a digit (AC-T3-2, AC-PL-T3-2 and AC-074T3-2 are T3's; AC-T31-2 is not), and,
-for a task id with a hyphen, those holding the segments it splits into, with one more after them (AC-F1B-3-1).
+for a task id with a hyphen or a dot, those holding the segments it splits into, with one more after them (AC-F1B-3-1,
+AC-T1.1-3).
 
 Checks, in order: nothing is pending in the ledger (the current cycle is closed, every deferred item has a final
 decision, a delivery marked sensitive had its security scan and no copy of an integrated task is left over); the tree is clean; the documentation the kickoff prepared stays whole (with a docs/README.md: docs/arquitetura.md, the patterns every task follows, exists and, once a module doc docs/modulos/NN-*.md is tracked, it and the root README hold no _(...)_ placeholder; the index names every tracked module doc; every entry of docs/ is in the map (README.md, arquitetura.md, operacao.md
@@ -517,7 +518,7 @@ def version(base):
     """The files of the "Versão" line hold one version, above the one they held at the base, and a minor or major has
     its entry in docs/novidades.md in a kickoff project; returns the version and the base's too."""
     files = next((value.split() for label, value in comandos() if label_key(label) in VERSION_LABELS), None)
-    if files is None:
+    if not files:  # a blank line counts as none, like a blank command
         if os.path.isfile("docs/README.md"):
             return False, ('no "Versão" line in CLAUDE.md (Comandos): name the file or files that hold the product\'s '
                            "version (the kickoff's template)"), None, None
@@ -634,10 +635,11 @@ def born_with_code(base, plan, ids, patterns, tests, folders):
 def of_task(item, task):
     """A segment of the id is the task id, or ends with it right after a digit (AC-T3-2, AC-PL-T3-2, AC-074T3-2), in
     any case and with the task's hyphens left out (fix-2 is FIX2 in AC-DC-FIX2-1), or, for a task id with a hyphen,
-    the run of segments it splits into, with a segment after it (AC-F1B-3-1 and AC-PL-F1B-3-2 are F1B-3's)."""
+    the run of segments it splits into, with a segment after it (AC-F1B-3-1 and AC-PL-F1B-3-2 are F1B-3's), a dot
+    splitting like a hyphen (AC-T1.1-3 is T1.1's)."""
     parts = [part.lower() for part in re.split(r"[.-]", item)[1:]]
-    run = task.lower().split("-")
-    joined = "".join(run)
+    run = re.split(r"[.-]", task.lower())
+    joined = "".join(task.lower().split("-"))  # a dot stays, so T1.1 never claims T11's AC-T11-1
     return any(part == joined or (part.endswith(joined) and part[:-len(joined)][-1:].isdigit()) for part in parts) or (
         len(run) > 1 and any(parts[at:at + len(run)] == run for at in range(len(parts) - len(run))))
 

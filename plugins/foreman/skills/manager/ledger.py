@@ -17,7 +17,8 @@ Commands
   add     --agent dev ... --interface-ran <duration> [--interface-caught]
                                                               the dev ran them, for that long, and caught a failure
   add     --agent newcomer --verdict PASS|FAIL [--report <path> | --from-agent <agent id>]
-                                                              the newcomer's reading at closing; it changes no step
+                                                              the newcomer's reading at closing; status asks for it
+                                                              when the gate's Newcomer check would
   claim   --task <id> [--worktree <path>] [--origin <rev>] [--why finding|gate|red|user|finishing|lesson]
                                                         a dev run dispatched; refused if the task is in flight or done
   release --task <id>                                         frees a claim whose run was lost
@@ -338,9 +339,11 @@ run, "unknown" for a ledger written before the version was recorded: per version
 per cycle, findings per origin per cycle (the spec and plan reviews' too), hours per agent and tokens, the numbers a
 rule's Número: is compared against; a folder or ledger it cannot read is listed, never fatal.
 
-steps: one {"step": resume|dev|reviewer|qa|fix|review|waive|ask| stop|decide, ...} per pending item, with its detail
-(task and verdict, agent, open findings and the report path, a qa re-run, a review round with its from and report, a
-review loop to waive, a deferred id and text, the pause text); a task in flight is no step.
+steps: one {"step": resume|dev|reviewer|qa|fix|review|waive|ask| stop|decide|newcomer, ...} per pending item, with its detail
+(task and verdict, agent, open findings and the report path, a qa re-run, with after_full once a full qa is recorded,
+for add --after-full, a review round with its from and report, a review loop to waive, a deferred id and text, the
+pause text); a task in flight is no step. Once the cycle closes with nothing else pending, the gate's Newcomer check
+runs in the delivery's tree (as full_qa_blockers reads it), and what it would still ask for is a newcomer step.
 
 scope: the plan cycles recorded with scope, in the order first recorded (a later scope for a cycle replaces its tasks
 in place, an empty one removes it), each with the tasks that have no DONE run yet; the current cycle (the one holding
@@ -853,7 +856,7 @@ def covers(review, later):
     return all(run.get("tip") and run["tip"] == review.get("head") for run in later if run["agent"] == "dev")
 
 
-def cycle_state(cycle, autonomous=False, extended=None, interface=False):
+def cycle_state(cycle, autonomous=False, extended=None, interface=False, full_qa=False):
     tasks, reviews, checks = {}, [], []
     work = last_dev = last_review = last_qa = seen_qa = needs_qa = last_screen = -1
     skipped = {}
@@ -878,6 +881,10 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
             # A qa that tested a commit before the latest dev run (dispatched before the fix) covers what came before it.
             last_qa = last_dev - 0.5 if entry.get("stale") else index
     pending, steps = [], []
+    # After a full qa (full_qa: one anywhere in the delivery, as the gate's Full suite reads it), the gate reads a
+    # re-run only when it is added with --after-full.
+    full = {"after_full": True} if full_qa or any(entry.get("full") for entry in checks) else {}
+    after = " (add it with --after-full once the reviewer PASSed: a full qa is recorded)" if full else ""
     state = {"tasks": tasks, "reviewer": reviews[-1:], "qa": checks[-1:], "steps": steps}
 
     def need(text, step, **detail):
@@ -902,7 +909,7 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
         need(f"qa FAIL ({checks[-1]['open']} open{where(checks[-1])}): {fix_text(cycle, 'qa')}",
              "fix", agent="qa", open=checks[-1]["open"], **report_of(checks[-1]), **rethink(cycle, "qa"))
     elif last_qa < needs_qa:
-        need("qa has not re-run the scenarios the fix touched", "qa", rerun=True)
+        need("qa has not re-run the scenarios the fix touched" + after, "qa", rerun=True, **full)
     elif interface and not any(entry.get("interface") or entry.get("full") for entry in checks):
         need("this cycle closes only once a qa ran the interface (Verificação de interface) on at least one path: open, "
              "sign in, a screen with data; add it with --interface. A machine that cannot run it is a block, never a "
@@ -910,8 +917,8 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False):
     elif any(index > last_screen for index in skipped.values()):
         late = [task for task, index in skipped.items() if index > last_screen]
         need(f"the dev did not run the interface of {', '.join(late)} (--interface-skipped): run those flows on the "
-             "integrated head as soon as the wave is in, with qa --interface, and send a failure back to that task's "
-             "dev before the cycle goes on", "qa", interface=True, tasks=late)
+             f"integrated head as soon as the wave is in, with qa --interface{' --after-full' if full else ''}, and "
+             "send a failure back to that task's dev before the cycle goes on", "qa", interface=True, tasks=late, **full)
     rounds = 1 if extended is None else 0
     for agent, done in (("reviewer", reviews), ("qa", checks)) if not autonomous else ():
         failed = sum(1 for index, entry in enumerate(cycle) if index >= (extended or 0) and entry["agent"] == agent
@@ -978,6 +985,25 @@ def review_state(entries, autonomous=False):
             steps.append({"step": "stop" if autonomous else "ask", "task": task, "rounds": rounds, **mark})
         pending.append(text)
     return pending, steps
+
+
+def newcomer_reading(entries, ledger, cycle):
+    """What the gate's Newcomer check would still ask for, read in the delivery's tree as the gate reads it, so status
+    never says ready for gate before the newcomer ran; None when it passes, once the delivery is integrated, or when
+    the tree cannot be read (advice from the gate's check never breaks status)."""
+    import gate
+    base, here = entries[0].get("base"), os.getcwd()
+    if not base or landed(entries, ledger):
+        return None
+    try:
+        os.chdir(delivery_tree(ledger, entries))
+        number, old = gate.version(base)[2:]
+        ok, detail = gate.newcomer({"runs": cycle}, base, number, old)
+    except Exception:  # noqa: BLE001  a CLAUDE.md the gate itself refuses is the gate's to report
+        return None
+    finally:
+        os.chdir(here)
+    return None if ok else detail
 
 
 def cycle_from(entries, groups):
@@ -2676,7 +2702,8 @@ def status(args):
         entries = read(args.ledger)
     groups = cycles(entries)
     auto = autonomous(entries)
-    state, pending = cycle_state(groups[-1], auto, extension(entries, groups[-1]), first(entries, groups))
+    state, pending = cycle_state(groups[-1], auto, extension(entries, groups[-1]), first(entries, groups),
+                                 any(entry["agent"] == "qa" and entry.get("full") for entry in runs(entries)))
     closed = not pending
     items = deferred(entries)
     held = in_flight(entries)
@@ -2717,6 +2744,10 @@ def status(args):
         pending.append(f"security scan has not run, and the delivery touches a sensitive domain ({marks[-1]}): "
                        f"{when} (references/security.md)")
         steps.append({"step": "security", "reason": marks[-1]})
+    reading = newcomer_reading(entries, args.ledger, groups[-1]) if closed and not pending else None
+    if reading:
+        pending.append(f"newcomer: {reading}")
+        steps.append({"step": "newcomer"})
     # the copies and the disk are the current delivery's: a preparation sees none of its claims
     testing = bool(held) or any(step["step"] == "qa" for step in steps)
     left = [] if preparing(entries) else leftovers(entries, args.ledger, head, testing)

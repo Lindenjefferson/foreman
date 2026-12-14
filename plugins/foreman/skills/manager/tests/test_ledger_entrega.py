@@ -831,6 +831,34 @@ check("a cycle whose dev skipped the interface needs a qa --interface after it, 
 run("add", "--agent", "qa", "--verdict", "PASS", "--interface", ledger=SKIP)
 check("a qa --interface after the skipped task closes the cycle", status(SKIP)["ready_for_gate"] is True,
       status(SKIP)["pending"])
+run("add", "--agent", "qa", "--verdict", "PASS", "--full", ledger=SKIP)
+run("add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE", "--interface-skipped", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+state = status(SKIP)
+check("after a full qa, the re-run of a fix that skipped the interface is asked with --after-full, as the gate reads it",
+      any("fix-1" in item and "--after-full" in item for item in state["pending"])
+      and any(step.get("after_full") for step in state["steps"]), (state["pending"], state["steps"]))
+run("add", "--agent", "qa", "--verdict", "FAIL", "--important", "1", "--origin", "execution=1", "--interface",
+    "--after-full", ledger=SKIP)
+run("add", "--agent", "dev", "--task", "fix-2", "--verdict", "DONE", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+state = status(SKIP)
+check("after a full qa, the re-run of a fix of a qa FAIL is asked with --after-full too",
+      any("re-run" in item and "--after-full" in item for item in state["pending"]), state["pending"])
+CROSS = os.path.join(skip_dir, ".superpowers", "cross.jsonl")
+run("start", "--slug", "cross", ledger=CROSS, cwd=skip_dir)
+add("dev", "DONE", "T1", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+run("add", "--agent", "qa", "--verdict", "PASS", "--full", "--interface", ledger=CROSS)
+add("dev", "DONE", "T2", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+add("qa", "FAIL", open_count=1, ledger=CROSS)
+add("dev", "DONE", "fix-1", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+state = status(CROSS)
+check("a full qa of an earlier cycle still makes the re-run ask for --after-full, as the gate's Full suite reads it",
+      state["cycle"] > 1 and any("re-run" in item and "--after-full" in item for item in state["pending"]),
+      (state["cycle"], state["pending"]))
 skip_claude(True)
 FINAL = os.path.join(skip_dir, ".superpowers", "final.jsonl")
 run("start", "--slug", "final", ledger=FINAL, cwd=skip_dir)
@@ -840,6 +868,40 @@ add("qa", "PASS", ledger=FINAL)
 state = status(FINAL)
 check("with Interface no qa final, no cycle asks for an interface run: the final full qa runs it",
       state["ready_for_gate"] is True, state["pending"])
+
+# A minor raised before the gate asks for the newcomer in status, as the gate's Newcomer check does
+nc_dir = tempfile.mkdtemp(prefix="ledger_nc_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t")):
+    subprocess.run(["git", *args], cwd=nc_dir, check=True, capture_output=True)
+
+
+def nc_commit(version, message):
+    with open(os.path.join(nc_dir, "VERSION"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(version + "\n")
+    with open(os.path.join(nc_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Versão: `VERSION`\n")
+    for args in (("add", "VERSION", "CLAUDE.md"), ("commit", "-q", "-m", message)):
+        subprocess.run(["git", *args], cwd=nc_dir, check=True, capture_output=True)
+
+
+nc_commit("1.0.0", "base")
+NC = os.path.join(nc_dir, ".superpowers", "ledger.jsonl")
+run("start", "--slug", "nc", ledger=NC, cwd=nc_dir)
+add("dev", "DONE", "T1", ledger=NC)
+add("reviewer", "PASS", ledger=NC)
+add("qa", "PASS", ledger=NC)
+check("a patch needs no newcomer: ready for gate", status(NC)["ready_for_gate"] is True, status(NC)["pending"])
+nc_commit("1.1.0", "chore: version 1.1.0")
+state = status(NC)
+check("a minor with no newcomer reading is pending in status, with a newcomer step, before the gate says so",
+      state["ready_for_gate"] is False and any("newcomer" in item for item in state["pending"])
+      and any(step["step"] == "newcomer" for step in state["steps"]), (state["pending"], state["steps"]))
+add("newcomer", "PASS", ledger=NC)
+check("the newcomer's PASS clears it", status(NC)["ready_for_gate"] is True, status(NC)["pending"])
+with open(os.path.join(nc_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Versão: ` `\n")
+r = run("status", "--json", ledger=NC)
+check("a Versão line the gate cannot read leaves status working: the gate reports it", r.returncode == 0, r.stderr)
 
 # The dev's interface run is recorded, so a line like "Interface no qa final" is decided by the number
 yield_dir = tempfile.mkdtemp(prefix="ledger_yield_", dir=repo)
