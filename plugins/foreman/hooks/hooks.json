@@ -1,5 +1,5 @@
 {
-  "description": "Gives the manager the delivery ledger back after a compaction or a resumed session and keeps the secret-scan hook pointed at the running plugin; denies skipping the secret-scan pre-commit hook, reaching the main branch in autonomous mode (and asks before a merge into it otherwise), a hub session approving, integrating or running kickoff, the reviewer changing the tree or the ledger, and the project's dev server outside background mode; keeps the manager's turn going while a task is ready to dispatch; andamento.js draws the delivery's progress.",
+  "description": "Gives the manager the delivery ledger back after a compaction or a resumed session and keeps the secret-scan hook pointed at the running plugin; denies skipping the secret-scan pre-commit hook, reaching the main branch in autonomous mode (and asks before a merge into it otherwise), a hub session approving, integrating or running kickoff, the reviewer changing the tree or the ledger, and the project's dev server outside background mode; keeps the manager's turn going while a task is ready to dispatch; andamento.js draws the delivery's progress; espera.py marks a wait for the owner (a question, a permission, a turn that ended outside a delivery) for the hub's session watch.",
   "modules": [
     "./andamento.js"
   ],
@@ -12,6 +12,16 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/bash-guard.py\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion|ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/espera.py\"",
+            "timeout": 5
           }
         ]
       }
@@ -35,6 +45,44 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-guard.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/espera.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/espera.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/espera.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/espera.py\"",
+            "timeout": 5
           }
         ]
       }

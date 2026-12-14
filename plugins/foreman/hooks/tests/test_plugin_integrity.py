@@ -72,15 +72,29 @@ check("hooks.json commands make no network call, privilege change or silent fail
 check("hooks.json loads the progress mod", config.get("modules") == ["./andamento.js"], config.get("modules"))
 mod = open(os.path.join(ROOT, "hooks", "andamento.js"), encoding="utf-8").read()
 # The mod only reads: references/pause.md has the manager sleep the usage window out and resume the delivery itself.
+# One exception, a decision of the owner: a tool.call hook that passes the call on unchanged and, once it returned,
+# removes the hub's wait markers (hooks/espera.py) from their folder.
 ONLY_READS = re.compile(r"\$\.(http|model|tool|store|prompt|session\.send|env\.set)\b")
-check("the progress mod only reads: no network, model, prompt, tool approval or store",
-      not ONLY_READS.search(mod) and "'tool.call'" not in mod and "'tool.check'" not in mod, "")
+PASS_ON = ("on('tool.call', async ($, e, next) => {\n    try {\n      return await next(e)\n    } finally {\n      try {\n"
+           "        await clearWait($, e)\n      } catch {}\n    }\n  })")
+check("the progress mod only reads: no network, model, prompt, tool approval or store; its one tool.call hook passes "
+      "the call on unchanged and returns what it returned",
+      not ONLY_READS.search(mod) and len(re.findall(r"""['"`]tool\.call['"`]""", mod)) == 1 and PASS_ON in mod
+      and not re.search(r"""['"`]tool\.check['"`]""", mod), "")
 check("that rule catches a prompt the mod only holds, not just one it calls",
       bool(ONLY_READS.search("const send = $.prompt")), "")
 WRITE = re.compile(r"^write\(\s*(`[^`]*usage(-\$\{await \$\.session\.id\(\)\})?\.json`|'[^']*usage\.json'|\"[^\"]*usage\.json\")\s*,")
-writes = re.findall(r"\$\.fs\.(?!(?:stat|read\w*|exists|list)\b)(\w+\(.*)", mod)
-check("the progress mod's one file write has a usage(-<session id>).json literal as its first argument",
-      len(writes) == 1 and bool(WRITE.match(writes[0])), writes)
+REMOVE = "remove(`${espera}/${name}`)"
+check("the mod reaches the file system only through $.fs.<method>(...), never an alias or a computed method",
+      not re.search(r"\$\.fs(?!\.(stat|read|exists|list|write|remove)\()", mod), "")
+check("the folder it removes from is only ever the wait folder, and each name one it listed there for this session",
+      re.findall(r"\bespera\s*=(?!=)", mod) == ["espera ="] and "espera = esperaPasta(" in mod
+      and "for (const name of doomed)" in mod and "doomed.push(entry.name)" in mod
+      and len(re.findall(r"doomed\.push\(", mod)) == 2, "")
+writes = [w for w in re.findall(r"\$\.fs\.(?!(?:stat|read\w*|exists|list)\b)(\w+\(.*)", mod) if w != REMOVE]
+check("the progress mod's one file write has a usage(-<session id>).json literal as its first argument, and its "
+      "one removal is a wait marker in the wait folder",
+      len(writes) == 1 and bool(WRITE.match(writes[0])) and mod.count("$.fs.remove(") == 1 and REMOVE in mod, writes)
 check("that write check rejects a write to anything but a usage.json literal",
       WRITE.match("write(`${folder}usage.json`, body)") and not WRITE.match("write(path, body) // usage.json")
       and not WRITE.match("write(`${folder}other.json`, body) // usage.json")

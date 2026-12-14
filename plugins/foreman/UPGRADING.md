@@ -4,6 +4,31 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.27.0 — a vigia das sessões no hub
+
+- **O hub avisa quando uma sessão de projeto espera o dono** (melhoria, decisão do dono, abordagem A do desenho `docs/specs/vigia-das-sessoes.md` do repositório): o hub só mostrava o que esperava o dono quando ele escrevia, e uma sessão ficou parada numa pergunta sem aviso. Agora o hook novo `espera.py` grava, nas sessões dos projetos, um marcador por espera em `~/.foreman/espera/`:
+  - uma pergunta (`AskUserQuestion`, `ExitPlanMode`), na hora;
+  - uma permissão (`PermissionRequest`);
+  - uma vez encerrada fora de entrega, que não foi resposta ao hub.
+
+  O marcador sai com a resposta do dono (`UserPromptSubmit`), com o fim da sessão e, no mod `andamento.js`, quando a ferramenta respondida termina. A decisão pendente da entrega vem do ledger. No hub, `hub.py esperas` roda em segundo plano, só lendo, e termina quando uma espera passa de 10 s (pergunta, permissão, decisão) ou 45 s (vez encerrada). A skill do hub conta ao dono e religa com `--vistos`. O `status` lista as esperas de cada projeto. `hub.py set --esperas off` desliga a vigia. Número: minutos entre a sessão começar a esperar e o aviso no hub (meta: até 1 min para pergunta e permissão).
+- **Exceção à regra de só leitura do mod** (decisão do dono): o `andamento.js` ganha um hook `tool.call` que passa a chamada sem mudar nada e só remove marcadores da pasta de espera. O teste de integridade trava exatamente essa forma. Um hook Python por ferramenta custaria uns 130 ms por chamada.
+
+O lote passou por uma revisão Fable, que achou e esta versão já corrige:
+- uma espera repetida da mesma sessão nunca era avisada de novo (o id agora leva a hora do marcador, e o que deixa de esperar sai dos vistos);
+- a vez encerrada calada em qualquer projeto que já teve entrega (agora só enquanto a entrega corre, pelo ledger);
+- a resposta ao hub seguida de texto avisada como espera;
+- o marcador de vez que sobrava quando outro hook segurava a vez;
+- o marcador que sobrava quando a chamada da ferramenta falhava;
+- a decisão avisada de novo a cada escrita no ledger;
+- o laço que reexecutava o `espera.py` e rodava o `ledger.py` em série a cada 30 s (agora só quando o ledger muda);
+- o registro lido uma vez só;
+- o `--intervalo` inválido;
+- um teste de integridade que travava a grafia, e não o comportamento, do hook do mod.
+
+O prompt da skill do hub cresceu uma linha, a do passo que liga a vigia, que é comportamento novo.
+
+**Ao atualizar:** cada projeto só passa a avisar depois de atualizado e de um `/reload-plugins` na janela dele; um projeto numa versão anterior não grava marcador e fica fora da vigia. O hub que tinha um script improvisado de vigia em segundo plano (que lia `~/.claude/sessions`) pode pará-lo e apagá-lo: o `hub.py esperas` o substitui.
 ## 1.26.2 — o `fix-N` que voltou bloqueado é retomado pelo mesmo achado
 
 - **Um `fix-N` BLOCKED fechava o FAIL que ele não consertou** (defeito, uma API do autor, foreman 1.26.1): o `reviewer` deu FAIL, o `fix-1` voltou BLOCKED sem commit, e o `claim --task fix-1 --why finding` de novo foi recusado com "no reviewer or qa FAIL is open". O projeto seguiu com `--why user`. Agora um `fix-N` BLOCKED ou NEEDS_CONTEXT não responde ao FAIL. O `claim --why finding` é aceito enquanto um FAIL do `reviewer` ou do `qa` não tiver um `fix-N` ou `cleanup` concluído depois dele, com o mesmo id ou outro, também quando uma tarefa BLOCKED esconde o passo de conserto. O `waive` deixa de ser recusado por um `dev` que voltou sem concluir. Número: `claim --why finding` recusados com FAIL aberto (meta 0).

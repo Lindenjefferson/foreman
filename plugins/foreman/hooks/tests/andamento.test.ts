@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { bandRows, paneAgents, paneLines, rowText, waitsForYou } from '../andamento.js'
+import { bandRows, esperaPasta, paneAgents, paneLines, rowText, waitsForYou } from '../andamento.js'
 
 const DISPATCHED = '2026-10-17T17:32:48+00:00'
 const NOW = Date.parse(DISPATCHED) + 14 * 60000
@@ -578,4 +578,58 @@ test('the pane lists the files of the delivery, to open where the user chooses',
   expect(lines).toContain('- plano: /work/docs/plano.md')
   expect(lines).toContain('- reviewer: /work/.superpowers/reports/etapa-5/2-reviewer-1.md')
   expect(paneLines(STATUS, [], NOW).join(' ')).not.toContain('Arquivos da entrega')
+})
+
+// the wait markers hooks/espera.py writes for the hub's session watch: a call that returns takes its own away
+function markers(on, files, log) {
+  on('env.get', (_$, e) => ({ value: { FOREMAN_ESPERA: '/h/espera' }[e.name] }))
+  on('session.id', () => ({ value: 's-1' }))
+  on('fs.list', () => ({ value: Object.keys(files).map((name) => ({ name, kind: 'file', size: 1, mtimeMs: 1, isLink: false })) }))
+  on('fs.read', (_$, e) => ({ value: files[e.path.split(/[\\/]/).pop()] }))
+  on('fs.remove', (_$, e) => {
+    if (log.removeFails) throw new Error('busy')
+    log.removed.push(e.path.replaceAll('\\', '/'))
+    return { value: undefined }
+  })
+  // the question marker espera.py wrote for this very call, under its tool_use_id
+  on('tool.call', (_$, e) => {
+    if (log.question) files[`s-1.${e.tool_use_id}.json`] = '{}'
+    if (log.callFails) throw new Error('refused')
+    return { result: { text: 'ok' } }
+  })
+}
+
+test('the wait folder is FOREMAN_ESPERA, else .foreman/espera under the user profile or home', () => {
+  expect(esperaPasta({ FOREMAN_ESPERA: '/x' })).toBe('/x')
+  expect(esperaPasta({ USERPROFILE: 'D:\\perfis\\u', HOME: '/var/u' })).toBe('D:\\perfis\\u/.foreman/espera')
+  expect(esperaPasta({ HOME: '/var/u' })).toBe('/var/u/.foreman/espera')
+  expect(esperaPasta({})).toBe(null)
+})
+
+test('a tool call that returns takes away its question marker and the permission marker of the same tool and target', async ($, on) => {
+  const log = { removed: [] as string[], removeFails: false, question: true }
+  const perm = (ferramenta, alvo) => JSON.stringify({ tipo: 'permissao', ferramenta, alvo })
+  markers(on, { 's-1.perm-aaa.json': perm('Bash', 'npm test'), 's-1.perm-bbb.json': perm('Bash', 'ls'),
+                's-2.perm-ccc.json': perm('Bash', 'npm test'), 's-1.vez.json': '{}' }, log)
+  const answer = await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect(answer.result).toEqual({ text: 'ok' })
+  expect(log.removed.some((path) => path.endsWith('h/espera/s-1.perm-aaa.json'))).toBe(true)
+  expect(log.removed.some((path) => /perm-(bbb|ccc)|vez/.test(path))).toBe(false)
+  expect(log.removed.some((path) => /h\/espera\/s-1\.[^/]+\.json$/.test(path) && !path.includes('perm-'))).toBe(true)
+})
+
+test('a marker that cannot be removed or read leaves the tool call as it was', async ($, on) => {
+  const log = { removed: [] as string[], removeFails: true }
+  markers(on, { 's-1.perm-aaa.json': 'not json' }, log)
+  const answer = await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  expect(answer.result).toEqual({ text: 'ok' })
+})
+
+test('a tool call that fails still takes its marker away, and fails as it did', async ($, on) => {
+  const log = { removed: [] as string[], removeFails: false, question: true, callFails: true }
+  const files = { 's-1.perm-aaa.json': JSON.stringify({ tipo: 'permissao', ferramenta: 'Bash', alvo: 'npm test' }) }
+  markers(on, files, log)
+  const answer = await $.tool.call({ tool: 'Bash', command: 'npm test' }).catch((error) => ({ error }))
+  expect(log.removed.some((path) => path.endsWith('h/espera/s-1.perm-aaa.json'))).toBe(true)
+  expect(JSON.stringify(answer)).not.toContain('"text":"ok"')
 })

@@ -29,7 +29,7 @@ Cada componente tem **uma** fonte de verdade, o próprio arquivo. Os outros docu
 | O quê | Onde |
 |---|---|
 | Fluxo de entrega, passos, regras do manager | [`plugins/foreman/skills/manager/SKILL.md`](plugins/foreman/skills/manager/SKILL.md); o que vale só numa situação (modo autônomo, pausa e uso do plano, telas, execução em paralelo, várias sessões, varredura de segurança), em [`references/`](plugins/foreman/skills/manager/references/), um arquivo por situação |
-| Hub: uma sessão que delega a vários projetos | [`skills/hub/SKILL.md`](plugins/foreman/skills/hub/SKILL.md) e a docstring de [`hub.py`](plugins/foreman/skills/hub/hub.py) |
+| Hub: uma sessão que delega a vários projetos e avisa quando uma sessão de projeto espera o dono | [`skills/hub/SKILL.md`](plugins/foreman/skills/hub/SKILL.md) e a docstring de [`hub.py`](plugins/foreman/skills/hub/hub.py); o marcador de espera, na de [`hooks/espera.py`](plugins/foreman/hooks/espera.py) |
 | Vigiar, deste repositório, o plugin instalado nos projetos de um hub (não vai com o plugin) | [`.claude/skills/vigiar-projetos/SKILL.md`](.claude/skills/vigiar-projetos/SKILL.md) |
 | Validar as decisões tomadas em nome do usuário; pedido de feedback ao plugin | [`skills/validar/SKILL.md`](plugins/foreman/skills/validar/SKILL.md), [`skills/feedback-plugin/SKILL.md`](plugins/foreman/skills/feedback-plugin/SKILL.md) |
 | Limpeza e anonimização de um projeto antes de publicar, com a leitura de quem nunca o viu | [`skills/anonimizar/SKILL.md`](plugins/foreman/skills/anonimizar/SKILL.md) e o agente [`newcomer`](plugins/foreman/agents/newcomer.md) |

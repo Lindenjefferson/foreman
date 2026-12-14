@@ -101,6 +101,7 @@ Noutro computador, num projeto que já usa o plugin: clone, instale o plugin e p
 | [Hook de retomada](plugins/foreman/hooks/session-start.py) | Ao abrir ou retomar uma sessão, devolve ao manager o estado da entrega. |
 | [Guarda do fim da vez](plugins/foreman/hooks/stop-guard.py) | Ao fim de cada vez numa pasta com entrega: com tarefa pronta, ou revisão ou `qa` do ciclo, sem despachar, pede que a sessão que conduz a entrega os despache; com `dev` rodando e nenhum heartbeat recente, pede que ela o crie (uma vez por parada). |
 | [Guarda dos comandos](plugins/foreman/hooks/bash-guard.py) | Antes de cada comando: nega pular o `pre-commit`, aprovar, integrar e rodar kickoff numa sessão de hub, mudar a árvore ou o ledger de dentro do `reviewer`, publicar na branch principal no modo autônomo, um `cd` relativo antes de integrar ou comitar e o servidor de dev fora do background; pergunta antes do push ou do merge na principal (inclusive de PR) e antes de iniciar uma entrega fora do modo de permissão `auto` do Claude Code. |
+| [Marcador de espera](plugins/foreman/hooks/espera.py) | Marca quando uma sessão de projeto espera o dono (pergunta, permissão, vez encerrada fora de entrega), para o hub avisar com o `hub.py esperas`. |
 | [Andamento](plugins/foreman/hooks/andamento.js) | Mod do Claude Code (uma extensão da interface): até três linhas sob o prompt com o andamento da entrega e o que espera você, e o painel `/andamento`. |
 
 ## O que fica no seu projeto
