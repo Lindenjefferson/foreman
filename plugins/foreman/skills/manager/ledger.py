@@ -246,8 +246,14 @@ cycle into the open one releases its held runs into it.
 Waivers and VALIDAR items
 -------------------------
 
-waive is refused when the dev ran after that FAIL (the fix needs its review); it records the reason as a note and
-counts as that agent's PASS at the head it reviewed. Notes marked --validar (and waivers in autonomous mode) are
+A reviewer FAIL recorded from 1.26.1 on stays open after a PASS on another head (that review read another task's
+diff) until a fix-N or cleanup after it, or a review of its own head (a re-review, a waiver); an older one keeps the
+old reading, where the latest review decides, so archived and running ledgers group their cycles as before. status,
+the full qa's blockers, the ask after a fix round and waive all read that open FAIL.
+
+waive is refused when the dev ran after that FAIL (the fix needs its review), unless it is that open reviewer FAIL; it
+records the reason as a note and counts as that agent's PASS at the head it reviewed (under a later PASS, that PASS's
+head, with the FAIL's as waived_head). Notes marked --validar (and waivers in autonomous mode) are
 listed apart, numbered V1, V2... in the order written, for the user to confirm on return; validate records the
 decision, and status lists the items still waiting apart from the decided ones. A ledger with no mode entry is
 supervised. note --blocked records an approved action the permission mode refused as a VALIDAR item carrying the exact
@@ -856,6 +862,29 @@ def covers(review, later):
     return all(run.get("tip") and run["tip"] == review.get("head") for run in later if run["agent"] == "dev")
 
 
+OPEN_FAIL_FROM = (1, 26, 1)  # a reviewer FAIL recorded by an older plugin keeps the old reading: no cycle regroups
+
+
+def open_fail(cycle):
+    """The reviewer FAIL the cycle still owes a fix: the latest review when it FAILed; else, for a FAIL recorded from
+    OPEN_FAIL_FROM on, an earlier one that no later fix-N or cleanup answered and no later review of its own head (a
+    re-review, a waiver) closed, since a PASS on another head reviewed another task's diff. None when none is open."""
+    reviews = [index for index, entry in enumerate(cycle) if entry["agent"] == "reviewer"]
+    if not reviews:
+        return None
+    if cycle[reviews[-1]]["verdict"] == "FAIL":
+        return cycle[reviews[-1]]
+    for index in reversed(reviews):
+        entry, later = cycle[index], cycle[index + 1:]
+        stamp = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(entry.get("plugin") or ""))
+        if entry["verdict"] != "FAIL" or not stamp or tuple(map(int, stamp.groups())) < OPEN_FAIL_FROM:
+            continue
+        if not any(is_task(run, FOLLOW_UP) or run["agent"] == "reviewer" and entry.get("head", "") in (
+                run.get("head", ""), run.get("waived_head")) for run in later):
+            return entry
+    return None
+
+
 def cycle_state(cycle, autonomous=False, extended=None, interface=False, full_qa=False):
     tasks, reviews, checks = {}, [], []
     work = last_dev = last_review = last_qa = seen_qa = needs_qa = last_screen = -1
@@ -898,11 +927,12 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False, full_qa
         need("no dev task yet", "dev")
     if pending:
         return state, pending
+    failing = open_fail(cycle)
     if last_review < last_dev and not (reviews and covers(reviews[-1], cycle[last_review + 1:])):
         need("reviewer has not reviewed the latest changes", "reviewer")
-    elif reviews[-1]["verdict"] == "FAIL":
-        need(f"reviewer FAIL ({reviews[-1]['open']} open{where(reviews[-1])}): {fix_text(cycle, 'reviewer')}",
-             "fix", agent="reviewer", open=reviews[-1]["open"], **report_of(reviews[-1]), **rethink(cycle, "reviewer"))
+    elif failing:
+        need(f"reviewer FAIL ({failing['open']} open{where(failing)}): {fix_text(cycle, 'reviewer')}",
+             "fix", agent="reviewer", open=failing["open"], **report_of(failing), **rethink(cycle, "reviewer"))
     if not checks or last_qa < work:
         need("qa has not run on the cycle's tasks", "qa")
     elif checks[-1]["verdict"] == "FAIL" and seen_qa > last_dev:
@@ -923,7 +953,7 @@ def cycle_state(cycle, autonomous=False, extended=None, interface=False, full_qa
     for agent, done in (("reviewer", reviews), ("qa", checks)) if not autonomous else ():
         failed = sum(1 for index, entry in enumerate(cycle) if index >= (extended or 0) and entry["agent"] == agent
                      and entry["verdict"] == "FAIL")
-        if done and done[-1]["verdict"] == "FAIL" and failed > rounds:
+        if done and (failing if agent == "reviewer" else done[-1]["verdict"] == "FAIL") and failed > rounds:
             if extended is not None:
                 need(f"{agent} still fails after the extra fix round: ask the user", "ask", agent=agent,
                      extended=True, rounds=sum(1 for entry in done if entry["verdict"] == "FAIL") - 1)
@@ -1574,7 +1604,7 @@ def full_qa_blockers(entries, ledger):
     done = runs(entries)
     last_dev = max((index for index, entry in enumerate(done) if entry["agent"] == "dev"), default=-1)
     reviewed = [index for index, entry in enumerate(done) if entry["agent"] == "reviewer"]
-    if last_dev >= 0 and (not reviewed or done[reviewed[-1]]["verdict"] != "PASS"
+    if last_dev >= 0 and (not reviewed or done[reviewed[-1]]["verdict"] != "PASS" or open_fail(cycles(entries)[-1])
                           or not covers(done[reviewed[-1]], done[reviewed[-1] + 1:])):
         found.append("the reviewer has not PASSed after the latest dev run (manager step 6)")
     import importlib.util
@@ -2151,20 +2181,24 @@ def waive(args):
         done = reviews(entries, args.task)
         if not done or done[-1]["verdict"] != "FAIL":
             sys.exit(f"the latest {args.task} review is not a FAIL: nothing to waive")
-        failed = done[-1]
+        failed = latest = done[-1]
     else:
         cycle = cycles(entries)[-1]
         done = [index for index, entry in enumerate(cycle) if entry["agent"] == args.agent]
-        if not done or cycle[done[-1]]["verdict"] != "FAIL":
+        target = open_fail(cycle) if args.agent == "reviewer" else None  # it may sit under a PASS on another head
+        at = next((index for index in done if cycle[index] is target), done[-1] if done else None)
+        if at is None or cycle[at]["verdict"] != "FAIL":
             sys.exit(f"the latest {args.agent} run of the cycle is not a FAIL: nothing to waive")
-        if any(entry["agent"] == "dev" for entry in cycle[done[-1] + 1:]):
+        if at == done[-1] and any(entry["agent"] == "dev" for entry in cycle[at + 1:]):
             sys.exit(f"the dev ran after that {args.agent} FAIL: run the {args.agent} on the fix to review it instead")
-        failed = cycle[done[-1]]
+        failed = cycle[at]
+        latest = cycle[done[-1]]  # under a later PASS the waiver keeps its head, for the gate's Reviewed check
     text = f"waived {args.agent} {args.task + ' ' if args.task else ''}FAIL: {args.reason}"
     write(args.ledger, {"type": "note", "text": text, **({"validar": True} if autonomous(entries) else {})})
     write(args.ledger, {"type": "run", "agent": args.agent, "task": args.task, "verdict": "PASS", "open": 0,
-                        "critical": 0, "important": 0, "minor": 0, "origin": {}, "head": failed.get("head", ""),
-                        "waived": args.reason})
+                        "critical": 0, "important": 0, "minor": 0, "origin": {}, "head": latest.get("head", ""),
+                        "waived": args.reason, **({"waived_head": failed.get("head", "")} if latest is not failed
+                                                  else {})})
     print(text)
 
 

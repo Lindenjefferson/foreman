@@ -798,6 +798,76 @@ check("the second FAIL of the same agent in a cycle asks the dev to rethink, not
       fix_steps and fix_steps[0].get("rethink") is True and any("rethink" in item for item in state["pending"]),
       (state["pending"], fix_steps))
 
+# A reviewer FAIL recorded from 1.26.1 on stays open after a PASS on another head: only a fix-N or cleanup after it, a
+# review of its own head (a re-review, a waiver) closes it; an older ledger keeps reading only the latest review
+apart_dir = tempfile.mkdtemp(prefix="ledger_apart_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=apart_dir, check=True, capture_output=True)
+
+
+def mark(message):
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", message], cwd=apart_dir, check=True,
+                   capture_output=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=apart_dir, capture_output=True, text=True).stdout.strip()
+
+
+def review(verdict, head, ledger):
+    found = ["--important", "1", "--origin", "execution=1"] if verdict == "FAIL" else []
+    return run("add", "--agent", "reviewer", "--verdict", verdict, "--head", head, *found, ledger=ledger)
+
+
+def fixing(ledger):
+    return [step for step in status(ledger)["steps"] if step["step"] == "fix" and step.get("agent") == "reviewer"]
+
+
+def apart(name, *flow):
+    ledger = os.path.join(apart_dir, ".superpowers", f"{name}.jsonl")
+    run("start", "--slug", name, ledger=ledger, cwd=apart_dir)
+    heads = {}
+    for step in flow:
+        if step[0] == "dev":
+            heads[step[1]] = mark(step[1])
+            add("dev", "DONE", step[1], ledger=ledger)
+        else:
+            review(step[0], heads[step[1]], ledger)
+    return ledger, heads
+
+
+APART, apart_heads = apart("apart", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T1"), ("PASS", "T2"))
+state = status(APART)
+r = run("claim", "--task", "fix-1", "--why", "finding", ledger=APART)
+check("a reviewer PASS on another head does not close an earlier FAIL: the fix step stays and the claim is taken",
+      fixing(APART) and r.returncode == 0, (state["steps"], r.stderr))
+check("the full qa waits for that FAIL too", any("reviewer" in item for item in status(APART)["full_qa_blockers"]),
+      status(APART)["full_qa_blockers"])
+add("dev", "DONE", "fix-1", ledger=APART)
+review("PASS", mark("fix-1"), APART)
+check("a fix-N after it and the reviewer's PASS close it", not fixing(APART), status(APART)["steps"])
+SAME, same_heads = apart("same", ("dev", "T1"), ("FAIL", "T1"), ("PASS", "T1"))
+check("a re-review of the same head that PASSes closes the FAIL, as before", not fixing(SAME), status(SAME)["steps"])
+EARLY, _ = apart("early", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T2"), ("PASS", "T1"))
+check("a FAIL of one task under a PASS of an earlier task stays open too", fixing(EARLY), status(EARLY)["steps"])
+WAIVED, waived_heads = apart("waived", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T1"), ("PASS", "T2"))
+r = run("waive", "--agent", "reviewer", "--reason", "accepted risk", ledger=WAIVED)
+check("waive reaches the open FAIL under a later PASS, and closes it", r.returncode == 0 and not fixing(WAIVED),
+      (r.stderr, status(WAIVED)["steps"]))
+check("that waiver keeps the later PASS's head, so the gate's Reviewed check asks no review of what that PASS read",
+      status(WAIVED)["reviewer"][-1]["head"] == waived_heads["T2"], status(WAIVED)["reviewer"])
+OLD = os.path.join(apart_dir, ".superpowers", "old.jsonl")
+with open(OLD, "w", encoding="utf-8") as handle:
+    for entry in ({"type": "start", "slug": "old", "base": apart_heads["T1"], "at": "2030-01-01T00:00:00+00:00"},
+                  {"type": "run", "agent": "dev", "task": "T1", "verdict": "DONE", "open": 0, "critical": 0,
+                   "important": 0, "minor": 0, "origin": {}, "head": apart_heads["T1"], "at": "2030-01-01T00:01:00+00:00"},
+                  {"type": "run", "agent": "reviewer", "task": "", "verdict": "FAIL", "open": 1, "critical": 0,
+                   "important": 1, "minor": 0, "origin": {"execution": 1}, "head": apart_heads["T1"],
+                   "at": "2030-01-01T00:02:00+00:00"},
+                  {"type": "run", "agent": "reviewer", "task": "", "verdict": "PASS", "open": 0, "critical": 0,
+                   "important": 0, "minor": 0, "origin": {}, "head": apart_heads["T2"], "at": "2030-01-01T00:03:00+00:00"}):
+        handle.write(json.dumps(entry) + "\n")
+check("a FAIL recorded before 1.26.1 keeps the old reading: the latest review decides, so no cycle regroups",
+      not fixing(OLD), status(OLD)["steps"])
+
 # A dev that could not run the interface says so; the cycle then needs an interface run after it, unless the project
 # runs the interface only in the final qa
 skip_dir = tempfile.mkdtemp(prefix="ledger_skip_", dir=repo)
