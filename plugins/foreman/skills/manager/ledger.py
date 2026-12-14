@@ -247,11 +247,11 @@ Waivers and VALIDAR items
 -------------------------
 
 A reviewer FAIL recorded from 1.26.1 on stays open after a PASS on another head (that review read another task's
-diff) until a fix-N or cleanup after it, or a review of its own head (a re-review, a waiver); an older one keeps the
+diff) until a fix-N or cleanup after it finishes (DONE or DONE_WITH_CONCERNS), or a review of its own head (a re-review, a waiver); an older one keeps the
 old reading, where the latest review decides, so archived and running ledgers group their cycles as before. status,
 the full qa's blockers, the ask after a fix round and waive all read that open FAIL.
 
-waive is refused when the dev ran after that FAIL (the fix needs its review), unless it is that open reviewer FAIL; it
+waive is refused when a dev run finished (DONE or DONE_WITH_CONCERNS) after that FAIL (the fix needs its review), unless it is that open reviewer FAIL; it
 records the reason as a note and counts as that agent's PASS at the head it reviewed (under a later PASS, that PASS's
 head, with the FAIL's as waived_head). Notes marked --validar (and waivers in autonomous mode) are
 listed apart, numbered V1, V2... in the order written, for the user to confirm on return; validate records the
@@ -867,8 +867,9 @@ OPEN_FAIL_FROM = (1, 26, 1)  # a reviewer FAIL recorded by an older plugin keeps
 
 def open_fail(cycle):
     """The reviewer FAIL the cycle still owes a fix: the latest review when it FAILed; else, for a FAIL recorded from
-    OPEN_FAIL_FROM on, an earlier one that no later fix-N or cleanup answered and no later review of its own head (a
-    re-review, a waiver) closed, since a PASS on another head reviewed another task's diff. None when none is open."""
+    OPEN_FAIL_FROM on, an earlier one that no later fix-N or cleanup answered (DONE or DONE_WITH_CONCERNS: a BLOCKED one
+    fixed nothing) and no later review of its own head (a re-review, a waiver) closed, since a PASS on another head
+    reviewed another task's diff. None when none is open."""
     reviews = [index for index, entry in enumerate(cycle) if entry["agent"] == "reviewer"]
     if not reviews:
         return None
@@ -879,10 +880,23 @@ def open_fail(cycle):
         stamp = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(entry.get("plugin") or ""))
         if entry["verdict"] != "FAIL" or not stamp or tuple(map(int, stamp.groups())) < OPEN_FAIL_FROM:
             continue
-        if not any(is_task(run, FOLLOW_UP) or run["agent"] == "reviewer" and entry.get("head", "") in (
+        if not any(is_task(run, FOLLOW_UP) and run["verdict"] in DONE or run["agent"] == "reviewer" and entry.get("head", "") in (
                 run.get("head", ""), run.get("waived_head")) for run in later):
             return entry
     return None
+
+
+def fix_owed(cycle):
+    """Whether a reviewer FAIL (open_fail) or the latest qa FAIL of the cycle still waits for a fix: no fix-N or
+    cleanup after it finished (DONE or DONE_WITH_CONCERNS; a BLOCKED or NEEDS_CONTEXT one fixed nothing, and a
+    regular task fixes no finding)."""
+    checks = [entry for entry in cycle if entry["agent"] == "qa"]
+    for failed in (open_fail(cycle), checks[-1] if checks and checks[-1]["verdict"] == "FAIL" else None):
+        if failed is not None:
+            at = next(index for index, entry in enumerate(cycle) if entry is failed)
+            if not any(is_task(entry, FOLLOW_UP) and entry["verdict"] in DONE for entry in cycle[at + 1:]):
+                return True
+    return False
 
 
 def cycle_state(cycle, autonomous=False, extended=None, interface=False, full_qa=False):
@@ -1978,7 +1992,9 @@ def claim(args):
     if FIX_TASK.fullmatch(args.task):
         if not args.why:
             sys.exit(f"a fix-N says why it opens: --why {'|'.join(FIX_REASONS)}")
-        if args.why == "finding" and not any(step["step"] == "fix" for step in state["steps"]):
+        # fix_owed also sees a FAIL that a pending BLOCKED or NEEDS_CONTEXT run hides from the steps
+        if args.why == "finding" and not any(step["step"] == "fix" for step in state["steps"]) and not fix_owed(
+                groups[-1]):
             sys.exit("no reviewer or qa FAIL is open in this cycle: a Minor or a finding left for later waits for the "
                      "finishing fix of step 5 (--why finishing), or is deferred")
         where["why"] = args.why
@@ -2189,7 +2205,7 @@ def waive(args):
         at = next((index for index in done if cycle[index] is target), done[-1] if done else None)
         if at is None or cycle[at]["verdict"] != "FAIL":
             sys.exit(f"the latest {args.agent} run of the cycle is not a FAIL: nothing to waive")
-        if at == done[-1] and any(entry["agent"] == "dev" for entry in cycle[at + 1:]):
+        if at == done[-1] and any(entry["agent"] == "dev" and entry["verdict"] in DONE for entry in cycle[at + 1:]):
             sys.exit(f"the dev ran after that {args.agent} FAIL: run the {args.agent} on the fix to review it instead")
         failed = cycle[at]
         latest = cycle[done[-1]]  # under a later PASS the waiver keeps its head, for the gate's Reviewed check

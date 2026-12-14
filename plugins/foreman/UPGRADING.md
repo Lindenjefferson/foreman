@@ -4,6 +4,17 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.26.2 — o `fix-N` que voltou bloqueado é retomado pelo mesmo achado
+
+- **Um `fix-N` BLOCKED fechava o FAIL que ele não consertou** (defeito, uma API do autor, foreman 1.26.1): o `reviewer` deu FAIL, o `fix-1` voltou BLOCKED sem commit, e o `claim --task fix-1 --why finding` de novo foi recusado com "no reviewer or qa FAIL is open". O projeto seguiu com `--why user`. Agora um `fix-N` BLOCKED ou NEEDS_CONTEXT não responde ao FAIL. O `claim --why finding` é aceito enquanto um FAIL do `reviewer` ou do `qa` não tiver um `fix-N` ou `cleanup` concluído depois dele, com o mesmo id ou outro, também quando uma tarefa BLOCKED esconde o passo de conserto. O `waive` deixa de ser recusado por um `dev` que voltou sem concluir. Número: `claim --why finding` recusados com FAIL aberto (meta 0).
+- **"n/a" no `Interface run:` não é `--interface-skipped`** (defeito do texto, mesma API): o manager gravou com a marca quatro tarefas sem tela nem rota, e o `status` pediu um `qa --interface` a mais. A skill do manager diz agora que só "not run here" leva a marca. Segundo caso da família do item de backlog "Conserto só de documentação pede `qa --interface`". Número: `qa --interface` pedidos por tarefa sem tela (meta 0).
+
+O prompt do manager cresceu meia linha, a regra do "n/a", que é a correção de uma leitura errada da linha existente.
+
+O lote passou por uma revisão Fable, que achou um `claim --why finding` aceito sobre um FAIL já respondido por um `fix-N` concluído e três casos da mesma família (outro id, tarefa BLOCKED escondendo o FAIL, `waive` recusado); todos corrigidos com teste.
+
+**Ao atualizar:** os ciclos já fechados não mudam. Num ciclo aberto com um FAIL seguido de um `fix-N` BLOCKED, o FAIL volta a aparecer no `status`, nos bloqueios do `qa` completo e no `waive`. Uma entrega que retomou um `fix-N` bloqueado com `--why user` à espera disto segue como está; a próxima usa `--why finding`.
+
 ## 1.26.1 — a conta antes de abrir pelo hub, o FAIL do `reviewer` que não fecha com o PASS de outra tarefa, o `newcomer` e o `--after-full` no `status`
 
 - **O hub abriu uma sessão sem perguntar a conta** (defeito, relatado pelo dono pelo hub, foreman 1.26.0): numa pasta que o `hub.py` não conhecia, o hub chamou o abridor de contas da máquina direto, e depois repetiu o atalho onde o `hub.py abrir` teria recusado com `conta-needed`; a sessão abriu na conta errada e foi reaberta. Agora o `bash-guard.py`, numa sessão de hub, pergunta antes de rodar o script do abridor da máquina (o do `foreman-abrir.json`), com a conta do comando à vista, e aponta o `hub.py abrir`; ler o arquivo do script passa; a skill do hub diz que uma pasta desconhecida entra com `hub.py add` e que a conta é perguntada à parte, com a lista, nunca sugerida dentro de outra pergunta. Número: sessões abertas pelo hub na conta errada (meta 0).
