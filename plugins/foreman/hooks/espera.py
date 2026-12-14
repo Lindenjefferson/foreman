@@ -7,8 +7,9 @@ One file per wait in FOREMAN_ESPERA (default ~/.foreman/espera), written atomica
 fixes it in tests), "texto" one line of at most 300 characters. pasta() names the folder; hub.py imports it.
 - PreToolUse of AskUserQuestion or ExitPlanMode: tipo "pergunta", id the tool_use_id; the text from the first
   question, or from the plan.
-- PermissionRequest: tipo "permissao", id the tool_use_id, else perm-<12 hex of sha1 of the tool name and its input>;
-  the text names the tool and its command, path or input.
+- PermissionRequest: tipo "permissao", id perm-<12 hex of sha1 of the tool name and its input> (the event carries no
+  tool_use_id); the text names the tool and its command, path or input, and "ferramenta" and "alvo" (the input's
+  command, file_path, path or url, else "") let andamento.js find the marker when that call returns.
 - Stop: tipo "vez", id "vez", only when the turn waits for the owner: never in a folder with
   .superpowers/ledger.jsonl (in a delivery the owner's wait is the ledger's ask step, which hub.py reads), nor with
   stop_hook_active (a Stop hook kept the turn going), nor when the turn's last assistant block in the transcript (its
@@ -30,6 +31,7 @@ SAFE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 QUESTIONS = ("AskUserQuestion", "ExitPlanMode")
 TAIL = 64 * 1024
 CAP = 300
+TARGETS = ("command", "file_path", "path", "url")  # the input key a permission marker is matched by; andamento.js too
 
 
 def pasta():
@@ -70,10 +72,11 @@ def last_blocks(path):
     return blocks
 
 
-def write(sessao, ident, payload, tipo, texto):
+def write(sessao, ident, payload, tipo, texto, extra=None):
     folder = pasta()
     os.makedirs(folder, exist_ok=True)
-    data = {"sessao": sessao, "cwd": str(payload.get("cwd") or ""), "tipo": tipo, "texto": line(texto), "em": agora()}
+    data = {"sessao": sessao, "cwd": str(payload.get("cwd") or ""), "tipo": tipo, "texto": line(texto), "em": agora(),
+            **(extra or {})}
     handle, temp = tempfile.mkstemp(dir=folder, prefix=".espera-", suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
@@ -104,12 +107,10 @@ def question_text(tool, given):
 def permission(payload):
     tool = str(payload.get("tool_name") or "")
     given = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
-    ident = str(payload.get("tool_use_id") or "")
-    if not ident:
-        digest = hashlib.sha1((tool + json.dumps(given, sort_keys=True)).encode("utf-8")).hexdigest()
-        ident = f"perm-{digest[:12]}"
-    detail = next((given[key] for key in ("command", "file_path", "path", "url") if given.get(key)), None)
-    return ident, f"{tool}: {detail if detail is not None else json.dumps(given, ensure_ascii=False)}"
+    ident = "perm-" + hashlib.sha1((tool + json.dumps(given, sort_keys=True)).encode("utf-8")).hexdigest()[:12]
+    detail = next((str(given[key]) for key in TARGETS if given.get(key)), None)
+    return ident, f"{tool}: {detail if detail is not None else json.dumps(given, ensure_ascii=False)}", {
+        "ferramenta": tool, "alvo": detail or ""}
 
 
 def turn_text(payload):
@@ -142,9 +143,9 @@ def main():
             if SAFE.fullmatch(ident):
                 write(sessao, ident, payload, "pergunta", question_text(payload["tool_name"], given))
         elif event == "PermissionRequest":
-            ident, texto = permission(payload)
+            ident, texto, extra = permission(payload)
             if SAFE.fullmatch(ident):
-                write(sessao, ident, payload, "permissao", texto)
+                write(sessao, ident, payload, "permissao", texto, extra)
         elif event == "Stop":
             texto = turn_text(payload)
             if texto is not None:

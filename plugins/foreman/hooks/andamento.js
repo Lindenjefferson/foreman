@@ -26,6 +26,10 @@
 // The pane also gives each foreman agent still running a button that puts its conversation in the main view
 // (`$.ui.view`, which only answers the person's own input, as a press of one is), and lists the delivery's
 // files (the plan and the reports the ledger kept) as paths for the user to open where they choose.
+// For the hub's session watch it also takes away, once a tool call returns (a subagent's too), the wait markers
+// hooks/espera.py wrote for it: <session>.<tool_use_id>.json (a question) and each <session>.perm-*.json whose
+// "ferramenta" and "alvo" are that call's tool and its command, file_path, path or url, in process, as a hook per tool
+// call would cost a process each. A marker it cannot read or remove leaves the call as it was.
 
 const PANE = 'andamento'
 const POLL_MS = 5000
@@ -455,7 +459,50 @@ async function otherFronts($) {
   return fronts
 }
 
+const TARGETS = ['command', 'file_path', 'path', 'url']  // espera.py's TARGETS
+let espera
+
+// The wait markers' folder, as espera.py's pasta() reads it (USERPROFILE first, as Python's expanduser on Windows)
+export function esperaPasta(env) {
+  if (env.FOREMAN_ESPERA) return env.FOREMAN_ESPERA
+  const home = env.USERPROFILE || env.HOME
+  return home ? `${home}/.foreman/espera` : null
+}
+
+async function clearWait($, e) {
+  if (espera === undefined) {
+    espera = esperaPasta({ FOREMAN_ESPERA: await $.env.get('FOREMAN_ESPERA'),
+                           USERPROFILE: await $.env.get('USERPROFILE'), HOME: await $.env.get('HOME') })
+  }
+  if (!espera) return
+  const session = await $.session.id()
+  const target = String(TARGETS.map((key) => e[key]).find((value) => value) ?? '')
+  const doomed = []
+  for (const entry of await $.fs.list(espera)) {
+    if (entry.name === `${session}.${e.tool_use_id}.json`) doomed.push(entry.name)
+    else if (entry.name.startsWith(`${session}.perm-`) && entry.name.endsWith('.json')) {
+      try {
+        const marker = JSON.parse(String(await $.fs.read(`${espera}/${entry.name}`)))
+        if (marker.ferramenta === e.tool && marker.alvo === target) doomed.push(entry.name)
+      } catch {}
+    }
+  }
+  for (const name of doomed) {
+    try {
+      await $.fs.remove(`${espera}/${name}`)
+    } catch {}
+  }
+}
+
 export function register(on) {
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      await clearWait($, e)
+    } catch {}
+    return result
+  })
+
   on('session.start', async ($, e, next) => {
     $.clock.every(POLL_MS, async () => {
       const changed = await refresh($)

@@ -49,9 +49,13 @@ check("another tool's PreToolUse writes nothing", quiet(r) and marker(pasta, "s1
 
 r = run({"hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": projeto, "tool_name": "Bash",
          "tool_use_id": "tu4", "tool_input": {"command": "npm test"}}, pasta)
-m = marker(pasta, "s1.tu4.json")
-check("a permission writes its marker, naming the tool and the command", quiet(r) and m and m["tipo"] == "permissao"
-      and "Bash" in m["texto"] and "npm test" in m["texto"], (r.stderr, m))
+found = glob.glob(os.path.join(pasta, "s1.perm-*.json"))
+m = json.load(open(found[0], encoding="utf-8")) if len(found) == 1 else None
+check("a permission writes its marker, naming the tool and the command, and keeps the tool and target to match",
+      quiet(r) and m and m["tipo"] == "permissao" and "Bash" in m["texto"] and "npm test" in m["texto"]
+      and m["ferramenta"] == "Bash" and m["alvo"] == "npm test", (r.stderr, m))
+for path in found:
+    os.remove(path)
 r = run({"hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": projeto, "tool_name": "Write",
          "tool_input": {"file_path": "C:/p/a.txt", "content": "x"}}, pasta)
 found = [os.path.basename(p) for p in glob.glob(os.path.join(pasta, "s1.perm-*.json"))]
