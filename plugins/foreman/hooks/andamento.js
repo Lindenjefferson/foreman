@@ -147,6 +147,7 @@ function said(step) {
     case 'decide': return `decidir ${step.id}: ${short(step.text)}`
     case 'resume': return `retomar a entrega (pausada: ${step.text})`
     case 'security': return `varredura de segurança (${step.reason})`
+    case 'newcomer': return 'leitura do newcomer antes do gate'
     case 'leftover': return `limpar a sobra ${step.path ?? step.branch}`
     default: return step.step
   }

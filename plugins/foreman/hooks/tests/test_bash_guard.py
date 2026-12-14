@@ -505,6 +505,39 @@ check("AC_T5_4 in PowerShell too", hub_denied(f"& {PY}/hub/hub.py delegate --pro
 for sub_command in ("status", "status --json", "abrir --projeto proj"):
     check(f"AC_T5_4 a former hub session still reads and opens: {sub_command!r}",
           run(hub_root, f"{PY}/hub/hub.py {sub_command}", session="h1")[1] is None)
+opener = os.path.join(hub_root, "foreman-abrir.json")
+
+
+def opener_file(template):
+    with open(opener, "w", encoding="utf-8") as handle:
+        json.dump({"abrir": template, "contas": ["a", "b"]}, handle)
+
+
+opener_file("powershell.exe -NoProfile -File 'C:/x/abrir-conta.ps1' {conta} {pasta} -- -n {nome}")
+os.environ["FOREMAN_ABRIR"] = opener
+for tool, command in (("Bash", "powershell -NoProfile -File 'C:/x/abrir-conta.ps1' a C:/p/proj"),
+                      ("Bash", "powershell -NoProfile -ExecutionPolicy Bypass -File C:/x/abrir-conta.ps1 a C:/p/proj"),
+                      ("Bash", "powershell -WindowStyle Hidden -File C:/x/abrir-conta.ps1 a C:/p/proj"),
+                      ("PowerShell", "& C:\\x\\Abrir-Conta.ps1 a C:\\p\\proj")):
+    reason = run(hub_root, command, tool=tool, session="h2")[1]
+    check(f"a hub session running the machine's opener by hand is asked, naming hub.py abrir ({tool})",
+          reason and reason[0] == "ask" and "hub.py abrir" in reason[1], str(reason))
+for tool, command in (("Bash", "cat C:/x/abrir-conta.ps1"), ("PowerShell", "Get-Content C:\\x\\abrir-conta.ps1"),
+                      ("Bash", "grep -n conta C:/x/abrir-conta.ps1"), ("Bash", "powershell -NoProfile -Command Get-Date")):
+    check(f"a hub session reads the opener's file or runs its interpreter for something else ({tool}): {command!r}",
+          run(hub_root, command, tool=tool, session="h2")[1] is None, str(run(hub_root, command, tool=tool, session="h2")))
+reason = run(hub_root, "powershell -File C:/x/abrir-conta.ps1 a C:/p; git commit -m x", session="h2")[1]
+check("a denial in the same command wins over the opener's ask", reason and reason[0] == "deny", str(reason))
+check("a hub session still opens through hub.py abrir with the opener file present",
+      run(hub_root, f"{PY}/hub/hub.py abrir --projeto proj --conta a", session="h2")[1] is None)
+check("a project session runs the opener as before",
+      run(os.path.join(hub_root, "proj"), "powershell -File C:/x/abrir-conta.ps1 a C:/p", session="p1")[1] is None)
+opener_file("C:/Python312/python.exe C:/x/open.py {conta} {pasta}")
+check("an interpreter in the opener's template is not the opener: python running hub.py abrir passes",
+      run(hub_root, f"C:/Python312/python.exe {PY}/hub/hub.py abrir --projeto proj", session="h2")[1] is None)
+check("the template's own script is",
+      (run(hub_root, "C:/Python312/python.exe C:/x/open.py a C:/p", session="h2")[1] or ("",))[0] == "ask")
+del os.environ["FOREMAN_ABRIR"]
 for session, folder in (("h2", hub_root), ("h1", hub_root), ("p1", bare), (None, bare)):
     reason = run(folder, f"{PY}/hub/hub.py claim --sessao {session}", session=session)[1]
     check(f"AC_T5_4 hub.py claim from a shell is denied in any session ({session})",
@@ -613,7 +646,9 @@ for command in ("bash -c 'git commit -m x'", 'sh -c "git push"', "Start-Process 
                 "Start-Process -FilePath git -ArgumentList 'commit -m x'"):
     check(f"FIX3_T5 PowerShell: a hub session reads into {command!r}", hub_denied(command, tool="PowerShell"),
           str(run(hub_root, command, tool="PowerShell", session="h2")))
-for command in ("cmd /c git commit -n -m x", "powershell -Command 'git commit --no-verify -m x'"):
+for command in ("cmd /c git commit -n -m x", "powershell -Command 'git commit --no-verify -m x'",
+                "powershell -NoProfile -ExecutionPolicy Bypass -Command 'git commit --no-verify -m x'",
+                "pwsh -ep Bypass -WindowStyle Hidden -c 'git commit -n -m x'"):
     check(f"FIX3_T5 Bash: skipping the hook in the other shell is denied {command!r}", skips(command))
 for command in ("bash -c 'git commit -n -m x'", "Start-Process git 'commit -n -m x'"):
     check(f"FIX3_T5 PowerShell: skipping the hook in the other shell is denied {command!r}", ps_skips(command))

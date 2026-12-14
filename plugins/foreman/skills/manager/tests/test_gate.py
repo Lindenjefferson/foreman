@@ -247,6 +247,12 @@ check("a task id with a hyphen, written as is in its criteria (AC-F1B-3-1), find
       r.stdout + r.stderr)
 r = gate("--criteria", "F1B")
 check("a task F1B still owns AC-F1B-4", r.returncode == 1 and "AC-F1B-4" in r.stdout, r.stdout + r.stderr)
+commit("plan.md", "# plan\n- AC-T1.1-3 Given a.\n- AC-T11-1 Given b.\n- AC-T1.2-1 Given c.\n## Errata\n",
+       "docs: task ids with a dot")
+r = gate("--criteria", "T1.1")
+named = set(re.findall(r"AC-[\w.-]*\w", r.stdout))
+check("a task id with a dot (T1.1) finds its criteria (AC-T1.1-3), and not those of T11 nor T1.2",
+      r.returncode == 1 and named == {"AC-T1.1-3"}, r.stdout + r.stderr)
 r = gate("--criteria", "T5")
 check("--criteria for a task the plan defines no criterion of says so and exits 0",
       r.returncode == 0 and "no criterion of T5" in r.stdout, r.stdout + r.stderr)

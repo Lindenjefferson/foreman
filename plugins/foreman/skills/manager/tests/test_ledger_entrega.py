@@ -798,6 +798,76 @@ check("the second FAIL of the same agent in a cycle asks the dev to rethink, not
       fix_steps and fix_steps[0].get("rethink") is True and any("rethink" in item for item in state["pending"]),
       (state["pending"], fix_steps))
 
+# A reviewer FAIL recorded from 1.26.1 on stays open after a PASS on another head: only a fix-N or cleanup after it, a
+# review of its own head (a re-review, a waiver) closes it; an older ledger keeps reading only the latest review
+apart_dir = tempfile.mkdtemp(prefix="ledger_apart_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t"),
+             ("commit", "-q", "--allow-empty", "-m", "base")):
+    subprocess.run(["git", *args], cwd=apart_dir, check=True, capture_output=True)
+
+
+def mark(message):
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", message], cwd=apart_dir, check=True,
+                   capture_output=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=apart_dir, capture_output=True, text=True).stdout.strip()
+
+
+def review(verdict, head, ledger):
+    found = ["--important", "1", "--origin", "execution=1"] if verdict == "FAIL" else []
+    return run("add", "--agent", "reviewer", "--verdict", verdict, "--head", head, *found, ledger=ledger)
+
+
+def fixing(ledger):
+    return [step for step in status(ledger)["steps"] if step["step"] == "fix" and step.get("agent") == "reviewer"]
+
+
+def apart(name, *flow):
+    ledger = os.path.join(apart_dir, ".superpowers", f"{name}.jsonl")
+    run("start", "--slug", name, ledger=ledger, cwd=apart_dir)
+    heads = {}
+    for step in flow:
+        if step[0] == "dev":
+            heads[step[1]] = mark(step[1])
+            add("dev", "DONE", step[1], ledger=ledger)
+        else:
+            review(step[0], heads[step[1]], ledger)
+    return ledger, heads
+
+
+APART, apart_heads = apart("apart", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T1"), ("PASS", "T2"))
+state = status(APART)
+r = run("claim", "--task", "fix-1", "--why", "finding", ledger=APART)
+check("a reviewer PASS on another head does not close an earlier FAIL: the fix step stays and the claim is taken",
+      fixing(APART) and r.returncode == 0, (state["steps"], r.stderr))
+check("the full qa waits for that FAIL too", any("reviewer" in item for item in status(APART)["full_qa_blockers"]),
+      status(APART)["full_qa_blockers"])
+add("dev", "DONE", "fix-1", ledger=APART)
+review("PASS", mark("fix-1"), APART)
+check("a fix-N after it and the reviewer's PASS close it", not fixing(APART), status(APART)["steps"])
+SAME, same_heads = apart("same", ("dev", "T1"), ("FAIL", "T1"), ("PASS", "T1"))
+check("a re-review of the same head that PASSes closes the FAIL, as before", not fixing(SAME), status(SAME)["steps"])
+EARLY, _ = apart("early", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T2"), ("PASS", "T1"))
+check("a FAIL of one task under a PASS of an earlier task stays open too", fixing(EARLY), status(EARLY)["steps"])
+WAIVED, waived_heads = apart("waived", ("dev", "T1"), ("dev", "T2"), ("FAIL", "T1"), ("PASS", "T2"))
+r = run("waive", "--agent", "reviewer", "--reason", "accepted risk", ledger=WAIVED)
+check("waive reaches the open FAIL under a later PASS, and closes it", r.returncode == 0 and not fixing(WAIVED),
+      (r.stderr, status(WAIVED)["steps"]))
+check("that waiver keeps the later PASS's head, so the gate's Reviewed check asks no review of what that PASS read",
+      status(WAIVED)["reviewer"][-1]["head"] == waived_heads["T2"], status(WAIVED)["reviewer"])
+OLD = os.path.join(apart_dir, ".superpowers", "old.jsonl")
+with open(OLD, "w", encoding="utf-8") as handle:
+    for entry in ({"type": "start", "slug": "old", "base": apart_heads["T1"], "at": "2030-01-01T00:00:00+00:00"},
+                  {"type": "run", "agent": "dev", "task": "T1", "verdict": "DONE", "open": 0, "critical": 0,
+                   "important": 0, "minor": 0, "origin": {}, "head": apart_heads["T1"], "at": "2030-01-01T00:01:00+00:00"},
+                  {"type": "run", "agent": "reviewer", "task": "", "verdict": "FAIL", "open": 1, "critical": 0,
+                   "important": 1, "minor": 0, "origin": {"execution": 1}, "head": apart_heads["T1"],
+                   "at": "2030-01-01T00:02:00+00:00"},
+                  {"type": "run", "agent": "reviewer", "task": "", "verdict": "PASS", "open": 0, "critical": 0,
+                   "important": 0, "minor": 0, "origin": {}, "head": apart_heads["T2"], "at": "2030-01-01T00:03:00+00:00"}):
+        handle.write(json.dumps(entry) + "\n")
+check("a FAIL recorded before 1.26.1 keeps the old reading: the latest review decides, so no cycle regroups",
+      not fixing(OLD), status(OLD)["steps"])
+
 # A dev that could not run the interface says so; the cycle then needs an interface run after it, unless the project
 # runs the interface only in the final qa
 skip_dir = tempfile.mkdtemp(prefix="ledger_skip_", dir=repo)
@@ -831,6 +901,34 @@ check("a cycle whose dev skipped the interface needs a qa --interface after it, 
 run("add", "--agent", "qa", "--verdict", "PASS", "--interface", ledger=SKIP)
 check("a qa --interface after the skipped task closes the cycle", status(SKIP)["ready_for_gate"] is True,
       status(SKIP)["pending"])
+run("add", "--agent", "qa", "--verdict", "PASS", "--full", ledger=SKIP)
+run("add", "--agent", "dev", "--task", "fix-1", "--verdict", "DONE", "--interface-skipped", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+state = status(SKIP)
+check("after a full qa, the re-run of a fix that skipped the interface is asked with --after-full, as the gate reads it",
+      any("fix-1" in item and "--after-full" in item for item in state["pending"])
+      and any(step.get("after_full") for step in state["steps"]), (state["pending"], state["steps"]))
+run("add", "--agent", "qa", "--verdict", "FAIL", "--important", "1", "--origin", "execution=1", "--interface",
+    "--after-full", ledger=SKIP)
+run("add", "--agent", "dev", "--task", "fix-2", "--verdict", "DONE", ledger=SKIP)
+add("reviewer", "PASS", ledger=SKIP)
+state = status(SKIP)
+check("after a full qa, the re-run of a fix of a qa FAIL is asked with --after-full too",
+      any("re-run" in item and "--after-full" in item for item in state["pending"]), state["pending"])
+CROSS = os.path.join(skip_dir, ".superpowers", "cross.jsonl")
+run("start", "--slug", "cross", ledger=CROSS, cwd=skip_dir)
+add("dev", "DONE", "T1", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+run("add", "--agent", "qa", "--verdict", "PASS", "--full", "--interface", ledger=CROSS)
+add("dev", "DONE", "T2", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+add("qa", "FAIL", open_count=1, ledger=CROSS)
+add("dev", "DONE", "fix-1", ledger=CROSS)
+add("reviewer", "PASS", ledger=CROSS)
+state = status(CROSS)
+check("a full qa of an earlier cycle still makes the re-run ask for --after-full, as the gate's Full suite reads it",
+      state["cycle"] > 1 and any("re-run" in item and "--after-full" in item for item in state["pending"]),
+      (state["cycle"], state["pending"]))
 skip_claude(True)
 FINAL = os.path.join(skip_dir, ".superpowers", "final.jsonl")
 run("start", "--slug", "final", ledger=FINAL, cwd=skip_dir)
@@ -840,6 +938,40 @@ add("qa", "PASS", ledger=FINAL)
 state = status(FINAL)
 check("with Interface no qa final, no cycle asks for an interface run: the final full qa runs it",
       state["ready_for_gate"] is True, state["pending"])
+
+# A minor raised before the gate asks for the newcomer in status, as the gate's Newcomer check does
+nc_dir = tempfile.mkdtemp(prefix="ledger_nc_", dir=repo)
+for args in (("init", "-q", "-b", "main"), ("config", "user.email", "t@t.com"), ("config", "user.name", "t")):
+    subprocess.run(["git", *args], cwd=nc_dir, check=True, capture_output=True)
+
+
+def nc_commit(version, message):
+    with open(os.path.join(nc_dir, "VERSION"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(version + "\n")
+    with open(os.path.join(nc_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Versão: `VERSION`\n")
+    for args in (("add", "VERSION", "CLAUDE.md"), ("commit", "-q", "-m", message)):
+        subprocess.run(["git", *args], cwd=nc_dir, check=True, capture_output=True)
+
+
+nc_commit("1.0.0", "base")
+NC = os.path.join(nc_dir, ".superpowers", "ledger.jsonl")
+run("start", "--slug", "nc", ledger=NC, cwd=nc_dir)
+add("dev", "DONE", "T1", ledger=NC)
+add("reviewer", "PASS", ledger=NC)
+add("qa", "PASS", ledger=NC)
+check("a patch needs no newcomer: ready for gate", status(NC)["ready_for_gate"] is True, status(NC)["pending"])
+nc_commit("1.1.0", "chore: version 1.1.0")
+state = status(NC)
+check("a minor with no newcomer reading is pending in status, with a newcomer step, before the gate says so",
+      state["ready_for_gate"] is False and any("newcomer" in item for item in state["pending"])
+      and any(step["step"] == "newcomer" for step in state["steps"]), (state["pending"], state["steps"]))
+add("newcomer", "PASS", ledger=NC)
+check("the newcomer's PASS clears it", status(NC)["ready_for_gate"] is True, status(NC)["pending"])
+with open(os.path.join(nc_dir, "CLAUDE.md"), "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("# p\n\n## Comandos\n\n- Testes: `npm test`\n- Versão: ` `\n")
+r = run("status", "--json", ledger=NC)
+check("a Versão line the gate cannot read leaves status working: the gate reports it", r.returncode == 0, r.stderr)
 
 # The dev's interface run is recorded, so a line like "Interface no qa final" is decided by the number
 yield_dir = tempfile.mkdtemp(prefix="ledger_yield_", dir=repo)
