@@ -108,6 +108,7 @@ expires after 15 minutes, for an agent that was lost), while paused and in auton
 it, only with its token. A failure is one of a fixed list of reasons, never text an agent returned; the next sync that
 works clears it from status. start keeps in board_late the cards the earlier deliveries still owed (0 in autonomous
 mode, which syncs nothing), and history sums them by plugin version with the failed syncs and their tokens.
+A card whose text holds a secret, an owner term or a home path goes to held, with the reason and never the text.
 The board never enters pending, steps or the gate; status counts the current delivery only and writes nothing. Outside
 the main worktree its state is elsewhere: the session that integrates syncs.
 
@@ -1174,7 +1175,7 @@ def start(args):
     beside = board_ledgers(args.ledger)[0] if os.path.isdir(where) else []  # read before anything is written
     shown = board_config(args.ledger)
     late = {} if shown["state"] != "on" else {"board_late": 0 if autonomous(entries) else sum(
-        len(items) for path, items, _ in board_owed(beside, shown["types"])
+        len(items) for path, _, items, _ in board_owed(beside, shown["types"])
         if not os.path.basename(path).startswith("next-"))}
     if entries:
         target = archive_path(args.ledger, entries[0].get("slug"))
@@ -2627,10 +2628,13 @@ def view_of(entries, ledger, published=False):
     begun = [(index, entry["task"]) for index, entry in enumerate(entries) if entry.get("task") and (
         entry["type"] == "claim" or entry["type"] == "run" and entry["agent"] == "dev")]
     cycles_, text = plan_cycles(entries), plan_text(entries, ledger)
+    path, root = entries[plans[-1]]["plan"] if plans else given, project_root(ledger)
+    if path and os.path.isabs(path) and memoria.key(path).startswith(memoria.key(root) + os.sep):
+        path = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
     versions = [entry.get("version") for entry in entries if entry["type"] == "gate" and entry["verdict"] == "READY"]
-    return {"slug": entries[0].get("slug"), "project": os.path.basename(project_root(ledger)),
+    return {"slug": entries[0].get("slug"), "project": os.path.basename(root),
             "board_id": board_id(entries), "branch": entries[0].get("branch"),
-            "plan": entries[plans[-1]]["plan"] if plans else given, "plan_text": text,
+            "plan": path, "plan_text": text,
             "goals": {task: plan_field(text, task, "Goal") for tasks in cycles_.values() for task in tasks},
             "approved": bool(plans or given), "cycles": cycles_, "started": [task for _, task in begun],
             "claimed_before_plan": bool(plans and not given and begun and begun[0][0] < plans[0]),
@@ -2689,10 +2693,16 @@ def board_open(ledgers, types):
 
 
 def board_owed(ledgers, types):
-    """What each ledger the board follows owes it now: [(path, due items, orphans)]."""
+    """What each ledger the board follows owes it now: [(path, slug, due items, orphans)]."""
     for path, entries, view, records, orphans in board_open(ledgers, types):
         view["published"] = board_published(entries, path)
-        yield path, board.due(board.wanted(view, types), records), orphans
+        yield path, view["slug"], board.due(board.wanted(view, types), records), orphans
+
+
+def board_held(item, ledger, slug):
+    """Why the card's text may not leave; the delivery's slug aside, which the markers show anyway."""
+    text = re.sub(r"(?<![\w-])" + re.escape(slug) + r"(?![\w-])", "", f"{item['title']}\n{item['text']}")
+    return board.held(text, project_root(ledger))
 
 
 def board_failure(entries):
@@ -2793,7 +2803,7 @@ def board_run(args):
         return
     report = {"state": found["state"], "unfilled": found["unfilled"],
               "config": {key: found[key] for key in ("tool", "space", "columns", "types", "site", "server", "standard")},
-              "items": [], "orphans": [], "unreadable": [], "last_failure": board_failure(entries),
+              "items": [], "held": [], "orphans": [], "unreadable": [], "last_failure": board_failure(entries),
               "open": bool(board_sync(args.ledger))}
     if found["state"] == "on":
         for path in [args.ledger] + [path for path, _ in queued(args.ledger)]:
@@ -2803,16 +2813,21 @@ def board_run(args):
         if args.card:
             board_record(args, ledgers, found["types"])
             return
-        for path, items, orphans in board_owed(ledgers, found["types"]):
-            report["items"] += [{**item, "ledger": path} for item in items]
+        for path, slug, items, orphans in board_owed(ledgers, found["types"]):
+            for item in items:
+                why = board_held(item, path, slug)
+                report["held" if why else "items"].append({"item": item["item"], "ledger": path, "why": why} if why
+                                                          else {**item, "ledger": path})
             report["orphans"] += orphans
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
-    print("board: " + board_line({**report, "due": len(report["items"])}))
+    print("board: " + board_line({**report, "due": len(report["items"]) + len(report["held"])}))
     for item in report["items"]:
         print(f"- {item['item']} -> {item['stage']} ({item['type']}, {item['ref'] or 'no card yet'}) of "
               f"{item['ledger']}: {item['title']}")
+    for item in report["held"]:
+        print(f"held: {item['item']} of {item['ledger']}: its text has a problem ({item['why']}), so it does not leave")
     for item in report["orphans"]:
         print(f"orphan: {item['ref']} ({item['item']} of {item['ledger']}) left the plan: the user decides its card")
     for path in report["unreadable"]:

@@ -12,9 +12,12 @@ wanted(view, types) gives the cards, from a view of the delivery that ledger.py 
              it already has a card
 A fix-N or cleanup task makes none. The card is found again by its marker, one line of its own:
 foreman:<project>/<slug>/<board id>#<item>. An item is due while the stage recorded for its marker is behind; a card
-recorded as gone (deleted on the board) is never due again. Nothing here runs git or writes a file.
+recorded as gone (deleted on the board) is never due again.
+
+held(text, root) says why a text may not leave for the board (a secret, an owner term, a home path), by the pre-commit
+scanner's own rules, or None; a scanner that does not load holds everything. Nothing here writes a file.
 """
-import os, re, unicodedata
+import functools, importlib.util, os, re, unicodedata
 
 STAGES = ("backlog", "planned", "doing", "done")
 SECTION = "quadro de tarefas"
@@ -25,6 +28,7 @@ LOCAL = (("Site", "site"), ("Servidor", "server"), ("Padrão de cards", "standar
 NO_BOARD = re.compile(r"(nao|nenhuma?|sem)\b")
 SERVER = re.compile(r"mcp__[A-Za-z0-9_-]+")
 TITLE = 120
+SCANNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks", "pre-commit-secret-scan.py")
 
 
 def plain(text):
@@ -146,6 +150,30 @@ def wanted(view, types):
         elif decision.startswith("fixed") and done:
             item(late["id"], "done", kind, title, text, only_existing=True, **own)
     return items
+
+
+@functools.lru_cache(maxsize=None)
+def scanner(root):
+    """The pre-commit scanner and the owner's terms for this project, or None when it does not load."""
+    try:
+        spec = importlib.util.spec_from_file_location("foreman_scan", SCANNER)
+        scan = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scan)
+        return scan, scan.Owner(root)
+    except Exception:  # whatever broke it, the text was not checked
+        return None
+
+
+def held(text, root):
+    loaded = scanner(root)
+    if not loaded:
+        return "no scanner"
+    scan, owner = loaded
+    if any(scan.line_findings(line) for line in text.splitlines()):
+        return "secret"
+    if owner.term_in(text):
+        return "owner term"
+    return "home path" if any(scan.home_path(line) for line in text.splitlines()) else None
 
 
 def due(items, recorded):

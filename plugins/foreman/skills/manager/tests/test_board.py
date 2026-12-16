@@ -1,5 +1,5 @@
 """board.py: the board's configuration and the cards a delivery should show."""
-import os, shutil, sys, tempfile
+import os, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import board
@@ -151,6 +151,32 @@ done = {marks[0]: {"ref": "A-1", "stage": "done"}, marks[1]: {"ref": "A-2", "sta
         marks[2]: {"ref": "A-3", "stage": "backlog"}}
 check("closed: nothing left even once published", board.closed(whole, TYPES, done))
 check("open: a card still doing", not board.closed(whole, TYPES, {**done, marks[0]: {"ref": "A-1", "stage": "doing"}}))
+
+# held
+terms = os.path.join(root, "termos")
+subprocess.run(["git", "init", "-q", root], check=True)
+
+
+def owner(text):
+    with open(terms, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    subprocess.run(["git", "-C", root, "config", "foreman.terms", terms], check=True)
+    board.scanner.cache_clear()
+
+
+KEY, HOME = "AKIA" + "ABCDEFGHIJKLMNOP", "C:/Users/" + "fulano/projetos"
+owner("Fulano Ltda\n")
+for name, text, why in (("a secret", f"usar\na chave {KEY}", "secret"), ("an owner term", "para a fulano ltda", "owner term"),
+                        ("a home path", f"ler de {HOME}", "home path"), ("plain text", "entrar com senha", None)):
+    check(f"held: {name}", board.held(text, root) == why, board.held(text, root))
+owner("")
+check("with no terms, only secrets and home paths", board.held("para a fulano ltda", root) is None
+      and board.held(KEY, root) == "secret" and board.held(HOME, root) == "home path")
+kept, board.SCANNER = board.SCANNER, os.path.join(root, "nenhum.py")
+board.scanner.cache_clear()
+check("a scanner that does not load holds everything", board.held("entrar", root) == "no scanner")
+board.SCANNER = kept
+board.scanner.cache_clear()
 
 shutil.rmtree(root, ignore_errors=True)
 print("ALL PASS" if all(results) else f"{results.count(False)} FAILED")

@@ -363,5 +363,33 @@ check("history sums them by version, zero for an older ledger", sorted(
 check("history prints them", "board: 3 cards late, 1 sync failed, 100 tokens" in run("history", MAIN).stdout,
       run("history", MAIN).stdout)
 
+# the text that leaves
+fresh()
+put("termos", "Fulano Ltda\nprojeto-termo\n")
+git(repo, "config", "foreman.terms", os.path.join(repo, "termos"))
+KEY, HOME = "AKIA" + "ABCDEFGHIJKLMNOP", "C:/Users/" + "fulano/projetos"
+put("docs/projeto-termo.md", f"# Plano\n\n### T1\n\nGoal: usar {KEY}\n\n### T2\n\nGoal: para a Fulano Ltda\n\n### T3\n\n"
+    f"Goal: ler {HOME}\n\n### T4\n\nGoal: entrar\n")
+run("start", "--slug", "projeto-termo", "--plan", os.path.join(repo, "docs", "projeto-termo.md"))
+run("scope", "--cycle", "1", "--tasks", "T1,T2,T3,T4")
+out = run("board", "--json")
+got = json.loads(out.stdout)
+check("a secret, an owner term and a home path are held, each with its reason", [(h["item"], h["why"]) for h in got["held"]]
+      == [("T1", "secret"), ("T2", "owner term"), ("T3", "home path")], got["held"])
+check("a term that is only in the slug holds nothing, nor does a plan recorded with its full path",
+      names(got) == [("epic", "planned"), ("T4", "planned")]
+      and "Origem: docs/projeto-termo.md, T4" in got["items"][1]["text"], got["items"])
+shown = out.stdout + run("board").stdout
+check("what is held is never printed", not any(text in shown for text in (KEY, "Fulano Ltda", HOME)), shown)
+run("defer", "--text", "achado", "--recommend", "x")
+run("resolve", "--id", "D1", "--decision", "moved to b: depois")
+check("held cards count as late in status", status()["board"]["due"] == 6, status()["board"])
+put("termos", "segunda-termo\n")
+moved_report("achado", "segunda-termo")
+run("start", "--slug", "segunda-termo", "--archive")
+run("resolve", "--id", "D1", "--decision", "moved to c: depois")
+got = board()
+check("nor does the slug of the delivery that carries the item on", ("D1", "backlog") in names(got), got)
+
 print("ALL PASS" if all(results) else f"{results.count(False)} FAILED")
 sys.exit(0 if all(results) else 1)
