@@ -1054,7 +1054,8 @@ def main():
         if ledger:
             failed = [name for name, ok, _ in checks if not ok]
             subprocess.run([sys.executable, os.path.join(HERE, "ledger.py"), *(["--ledger", args.ledger] if args.ledger
-                            else []), "gate", "--verdict", "READY" if ready else "NOT_READY", "--failed", ",".join(failed)],
+                            else []), "gate", "--verdict", "READY" if ready else "NOT_READY", "--failed", ",".join(failed),
+                            *(["--version", number] if number else [])],
                            capture_output=True)
             ledger.setdefault("gates", []).append({"verdict": "READY" if ready else "NOT_READY", "failed": failed})
         width = max([12] + [len(name) + 2 for name, _, _ in checks])
