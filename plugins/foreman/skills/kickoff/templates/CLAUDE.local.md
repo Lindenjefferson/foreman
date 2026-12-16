@@ -13,6 +13,14 @@ O Claude Code lê este arquivo junto com o `CLAUDE.md`, e ele fica fora do git: 
 
 - Ambiente dos comandos: _(o prefixo, entre crases, que todo comando do projeto precisa nesta máquina, como `export PATH="/c/ferramentas/node:$PATH"`; o `gate.py` e os agentes o rodam antes de cada comando; sem ele, nada)_
 
+## Quadro de tarefas
+
+Só quando o `CLAUDE.md` diz que o projeto tem quadro.
+
+- Site: _(o endereço da ferramenta)_
+- Servidor: _(o servidor MCP do conector nesta máquina, como `mcp__nome`)_
+- Padrão de cards: _(o caminho do arquivo com o formato dos cards, ou "nenhum")_
+
 ## O que o projeto deixa na máquina
 
 O que o projeto cria fora do código nesta máquina (emuladores, clones de build, cópias, pastas de saída, pilhas de contêiner). O `ledger.py footprint` mede só isso, sem varrer o disco, e o aviso de disco do `status` manda rodá-lo quando o disco cai.

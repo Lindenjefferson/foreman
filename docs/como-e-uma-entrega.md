@@ -42,6 +42,10 @@ O `gate.py` roda local, sem agente, e responde READY ou NOT READY. Ele confere q
 
 Com READY, você decide o merge e o push. Nada sai da máquina sem esse pedido.
 
+## O quadro de tarefas do projeto
+
+Se o projeto tem um quadro numa ferramenta com conector MCP, o kickoff pergunta uma vez, e o manager passa a mantê-lo: cada tarefa do plano vira um card, que anda quando o ciclo começa e vai para Feito quando a versão sai. O quadro só espelha a entrega. Ele não a segura, e as aprovações continuam na sessão. As regras estão em [`references/board.md`](../plugins/foreman/skills/manager/references/board.md).
+
 ## Sem você por perto
 
 No [modo autônomo](../plugins/foreman/skills/manager/references/autonomous.md), as aprovações viram itens VALIDAR, que você confere quando volta com a skill `validar`. O guarda dos comandos nega o merge e o push na branch principal enquanto o modo estiver ligado, salvo a entrega que você aprovou de antemão.

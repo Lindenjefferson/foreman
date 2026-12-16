@@ -63,6 +63,15 @@ O `manager` roda em paralelo, cada uma numa worktree do git, as tarefas que não
 - Recursos que não dá para isolar (a verificação que os usa roda uma tarefa por vez): _(ex.: limite de taxa de um serviço externo, um serviço único)_
 - Números sequenciais reservados no plano: _(ex.: migrations)_
 
+## Quadro de tarefas
+
+Onde o dono acompanha o projeto. O `manager` cria e move os cards de cada entrega por um conector MCP, sem nunca segurar a entrega. Sem quadro, a primeira linha diz "não tem quadro" e as outras podem sair.
+
+- Ferramenta: _(o nome dela, ou "não tem quadro")_
+- Chave do espaço: _(o código do projeto ou do quadro na ferramenta)_
+- Colunas (o nome real de cada etapa): _(backlog=Backlog, planejado=Planejado, fazendo=Fazendo, feito=Feito)_
+- Tipos (o nome real de cada tipo de card; `épico=nenhum` quando a ferramenta não tem): _(épico=Épico, história=História, tarefa=Tarefa, bug=Bug)_
+
 ## Fluxo de entrega
 
 A skill `manager` conduz cada entrega, do tamanho do pedido ao `gate.py` (o fluxo está nela), com duas aprovações do usuário: o plano e o merge/push.

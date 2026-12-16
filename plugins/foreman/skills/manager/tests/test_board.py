@@ -178,6 +178,32 @@ check("a scanner that does not load holds everything", board.held("entrar", root
 board.SCANNER = kept
 board.scanner.cache_clear()
 
+# the kickoff's templates
+KICKOFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "kickoff", "templates")
+
+
+def template(name):
+    try:
+        with open(os.path.join(KICKOFF, name), encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+got = project(template("CLAUDE.md"))
+check("the CLAUDE.md template is unanswered, with every shared line", got["state"] == "unanswered" and [
+    row["line"] for row in got["unfilled"]] == ["Ferramenta", "Chave do espaço", "Colunas", "Tipos"]
+    and all(f"- {label}" in template("CLAUDE.md").split("## Quadro de tarefas")[-1] for label, _ in board.SHARED), got)
+got = project(SHARED, template("CLAUDE.local.md"))
+check("the CLAUDE.local.md template is unanswered, with every local line", got["state"] == "unanswered" and [
+    row["line"] for row in got["unfilled"]] == ["Site", "Servidor", "Padrão de cards"]
+    and all(f"- {label}" in template("CLAUDE.local.md").split("## Quadro de tarefas")[-1] for label, _ in board.LOCAL), got)
+check("the board agent reaches one server and nothing else",
+      "\ntools: ToolSearch, {{SERVIDOR}}\n" in template("foreman-board.md"), template("foreman-board.md")[:300])
+blocks = [block.splitlines() for block in template("gitignore").split("\n\n")]
+check("its file is ignored in a block of its own, which the kickoff adds to an existing .gitignore", any(
+    len(block) == 2 and block[0].startswith("#") and block[1] == ".claude/agents/foreman-board.md" for block in blocks), blocks)
+
 shutil.rmtree(root, ignore_errors=True)
 print("ALL PASS" if all(results) else f"{results.count(False)} FAILED")
 sys.exit(0 if all(results) else 1)

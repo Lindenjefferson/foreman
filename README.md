@@ -81,7 +81,7 @@ Noutro computador, num projeto que já usa o plugin: clone, instale o plugin e p
 | Componente | Função |
 |---|---|
 | [`kickoff`](plugins/foreman/skills/kickoff/SKILL.md) | Prepara um projeto novo ou existente: `CLAUDE.md`, `CLAUDE.local.md`, `docs/`, `.gitignore`, hook de segredos, a lista de termos do dono (uma vez por máquina) e permissões dos agentes. |
-| [`manager`](plugins/foreman/skills/manager/SKILL.md) | Conduz a entrega do tamanho ao merge, em ciclos, com duas aprovações suas; o que vale só numa situação (modo autônomo, pausa, telas, paralelo, várias sessões) está em [`references/`](plugins/foreman/skills/manager/references/), lido quando ela ocorre. |
+| [`manager`](plugins/foreman/skills/manager/SKILL.md) | Conduz a entrega do tamanho ao merge, em ciclos, com duas aprovações suas; o que vale só numa situação (modo autônomo, pausa, telas, paralelo, várias sessões, quadro de tarefas) está em [`references/`](plugins/foreman/skills/manager/references/), lido quando ela ocorre. |
 | [`validar`](plugins/foreman/skills/validar/SKILL.md) | Percorre com você, item a item, as decisões tomadas em seu nome (lista VALIDAR) e grava cada resposta. |
 | [`hub`](plugins/foreman/skills/hub/SKILL.md) | Uma sessão numa pasta que reúne vários projetos: repassa pedidos a cada um e mostra o que espera você, sem planejar, aprovar nem integrar. |
 | [`atualizar`](plugins/foreman/skills/atualizar/SKILL.md) | Atualiza o plugin num projeto num ponto de parada da entrega e, na sessão nova, acrescenta as linhas novas dos templates e aplica as notas de cada versão pulada. |
@@ -92,7 +92,7 @@ Noutro computador, num projeto que já usa o plugin: clone, instale o plugin e p
 | [`reviewer`](plugins/foreman/agents/reviewer.md) | Revisa a spec, o plano e o diff de cada ciclo; só reporta o que consegue provar. |
 | [`qa`](plugins/foreman/agents/qa.md) | Roda a suíte e confere os critérios de aceite do ciclo, com a verificação de interface do projeto quando há tela. |
 | [`newcomer`](plugins/foreman/agents/newcomer.md) | No fechamento de uma versão minor ou major, e na `anonimizar`, lê o repositório como um visitante novo, segue o começo rápido só pelo que está escrito e aponta o que ficou confuso, faltando ou quebrado. |
-| [`ledger.py`](plugins/foreman/skills/manager/ledger.py) | Registro da entrega: o que cada agente concluiu, o que falta, itens adiados e métricas. |
+| [`ledger.py`](plugins/foreman/skills/manager/ledger.py) | Registro da entrega: o que cada agente concluiu, o que falta, itens adiados e métricas. Com um quadro de tarefas no projeto, diz também que cards criar e mover nele ([`board.py`](plugins/foreman/skills/manager/board.py)). |
 | [`gate.py`](plugins/foreman/skills/manager/gate.py) | Checagem final local, sem agente: READY ou NOT READY e o relatório de qualidade. |
 | [`general.md`](plugins/foreman/checklists/general.md) | Princípios gerais de qualidade que o `dev` e o `reviewer` aplicam; é o índice, e os checklists [`access-and-data.md`](plugins/foreman/checklists/access-and-data.md), [`auth-and-sessions.md`](plugins/foreman/checklists/auth-and-sessions.md), [`web-and-ui.md`](plugins/foreman/checklists/web-and-ui.md) e [`device-and-lifecycle.md`](plugins/foreman/checklists/device-and-lifecycle.md) são lidos quando o produto tem o que eles tratam. |
 | [`agents-shared.md`](plugins/foreman/checklists/agents-shared.md) | O que `dev` e `qa` têm em comum (servidor de dev, processos que iniciam). |
