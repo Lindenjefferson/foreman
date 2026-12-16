@@ -1,0 +1,165 @@
+"""What the project's task board should show for a delivery (ledger.py board lists it and records what was done).
+
+config(root) reads the "Quadro de tarefas" section: the tool, the space, the columns and the types from CLAUDE.md;
+the site, the MCP server and the card standard, which hold for this machine only, from CLAUDE.local.md. Its state is
+none (no CLAUDE.md, or the project said it has no board), unanswered (unfilled lists the lines missing) or on.
+
+wanted(view, types) gives the cards, from a view of the delivery that ledger.py builds (view_of):
+  epic       the approved plan: planned, doing with the first task started, done once published
+  <task>     each task of the scope, a story: a cycle moves together, from its first task started
+  delivery   the one card of a small delivery (a task started before any plan), a bug on a fix/ branch
+  <D id>     a deferred item moved to a later delivery, in the backlog; one fixed here, done once published, only when
+             it already has a card
+A fix-N or cleanup task makes none. The card is found again by its marker, one line of its own:
+foreman:<project>/<slug>/<board id>#<item>. An item is due while the stage recorded for its marker is behind; a card
+recorded as gone (deleted on the board) is never due again. Nothing here runs git or writes a file.
+"""
+import os, re, unicodedata
+
+STAGES = ("backlog", "planned", "doing", "done")
+SECTION = "quadro de tarefas"
+COLUMNS = {"backlog": "backlog", "planejado": "planned", "fazendo": "doing", "feito": "done"}
+TYPES = {"epico": "epic", "historia": "story", "tarefa": "task", "bug": "bug"}
+SHARED = (("Ferramenta", "tool"), ("Chave do espaço", "space"), ("Colunas", "columns"), ("Tipos", "types"))
+LOCAL = (("Site", "site"), ("Servidor", "server"), ("Padrão de cards", "standard"))
+NO_BOARD = re.compile(r"(nao|nenhuma?|sem)\b")
+SERVER = re.compile(r"mcp__[A-Za-z0-9_-]+")
+TITLE = 120
+
+
+def plain(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c)).strip()
+
+
+def section(path):
+    """The section's lines, or None when the file or the section is missing."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            rows = handle.read().splitlines()
+    except (OSError, ValueError):
+        return None
+    found, inside = None, False
+    for row in rows:
+        if row.startswith("#"):
+            inside = plain(row.lstrip("#")) == SECTION
+            found = [] if inside and found is None else found
+        elif inside and row.strip():
+            found.append(row.strip())
+    return found
+
+
+def answers(rows):
+    """{label: value} of the filled "- Label (note): value" lines; a _(...)_ placeholder is no answer."""
+    found = {}
+    for row in rows or []:
+        line = re.match(r"[-*][ \t]+([^:(]+?)[ \t]*(?:\([^)]*\))?[ \t]*:(.*)$", row)
+        if line and "_(" not in line.group(2) and line.group(2).strip(" `"):
+            found.setdefault(plain(line.group(1)), line.group(2).strip(" `"))
+    return found
+
+
+def pairs(text, names):
+    """"backlog=Backlog, feito=Done" as {stage: name}, or None when one of the names is missing."""
+    found = {}
+    for part in (text or "").split(","):
+        key, _, value = part.partition("=")
+        if plain(key) in names and value.strip(" `"):
+            found[names[plain(key)]] = value.strip(" `")
+    return found if len(found) == len(names) else None
+
+
+def config(root):
+    values = dict.fromkeys(key for _, key in SHARED + LOCAL)
+    shared = os.path.join(root, "CLAUDE.md")
+    if not os.path.isfile(shared):
+        return {"state": "none", "unfilled": [], **values}
+    rows = section(shared)
+    if rows is None:
+        return {"state": "unanswered", "unfilled": [{"file": "CLAUDE.md", "line": None}], **values}
+    given = answers(rows)
+    if NO_BOARD.match(plain(given.get("ferramenta", ""))) or any(
+            re.match(r"(?:[-*] )?(nao|sem)\b.*\bquadro", plain(row)) for row in rows):
+        return {"state": "none", "unfilled": [], **values}
+    values.update({key: given.get(plain(label)) for label, key in SHARED})
+    values.update(columns=pairs(values["columns"], COLUMNS), types=pairs(values["types"], TYPES))
+    unfilled = [{"file": "CLAUDE.md", "line": label} for label, key in SHARED if not values[key]]
+    if not unfilled:
+        given = answers(section(os.path.join(root, "CLAUDE.local.md")))
+        values.update({key: given.get(plain(label)) for label, key in LOCAL})
+        if values["server"] and not SERVER.fullmatch(values["server"]):
+            values["server"] = None
+        unfilled = [{"file": "CLAUDE.local.md", "line": label} for label, key in LOCAL if not values[key]]
+        if values["standard"] and NO_BOARD.match(plain(values["standard"])):
+            values["standard"] = None
+    return {"state": "unanswered" if unfilled else "on", "unfilled": unfilled, **values}
+
+
+def marker(project, slug, board_id, item):
+    return f"foreman:{project}/{slug}/{board_id}#{item}"
+
+
+def cut(text):
+    text = " ".join(text.split())
+    return text if len(text) <= TITLE else text[:TITLE - 1] + "…"
+
+
+def wanted(view, types):
+    slug, done, started = view["slug"], view["published"], set(view["started"])
+    items = []
+
+    def item(name, stage, kind, title, text, **more):
+        items.append({"item": name, "marker": marker(view["project"], slug, view["board_id"], name), "stage": stage,
+                      "type": kind, "title": cut(title), "text": text,
+                      "version": view["version"] if stage == "done" else None, **more})
+
+    if view["claimed_before_plan"] or not view["approved"]:
+        if started:
+            item("delivery", "done" if done else "doing",
+                 "bug" if (view["branch"] or "").startswith("fix/") else "story", slug, f"Origem: entrega {slug}")
+    else:
+        text = view["plan_text"]
+        moving = {name for name, tasks in view["cycles"].items() if started & set(tasks)}
+        if not NO_BOARD.match(plain(types["epic"])):
+            title = re.search(r"^#[ \t]+(.+)$", text, re.MULTILINE)
+            named = re.search(r"^[ \t>*_-]*vers(?:ão|ao|ion)[*_]*:[*_` \t]*v?(\d+\.\d+\.\d+)", text,
+                              re.MULTILINE | re.IGNORECASE)
+            version = view["version"] or (named.group(1) if named else "a definir")
+            item("epic", "done" if done else "doing" if moving else "planned", "epic", title.group(1) if title else slug,
+                 f"Origem: {view['plan'] or slug}\nVersão: {version}")
+        for name, tasks in view["cycles"].items():
+            for task in tasks:
+                goal = view["goals"].get(task)
+                criteria = [line.strip("-*+ \t").replace("**", "") for line in text.splitlines() if re.match(
+                    r"[ \t]*[-*+][ \t]+[*_`]*AC-" + re.escape(task) + r"-\d+(?!\d)", line)]
+                item(task, "done" if done else "doing" if name in moving else "planned", "story", goal or task,
+                     "\n".join([*([goal] if goal else []), *criteria, f"Origem: {view['plan'] or slug}, {task}"]))
+    for late in view["deferred"]:
+        decision = plain(late["decision"] or "")
+        own = {"marker": late["marker"]} if late["marker"] else {}
+        title, text = cut(late["text"]), f"{late['text']}\nOrigem: entrega {slug}, {late['id']}"
+        if view["sensitive"]:
+            title, text = (f"Item adiado {late['id']}",
+                           f"{late['id']}: ver o relatório da entrega {slug} em docs/quality-reports/")
+        kind = "bug" if late["bug"] else "task"
+        if decision.startswith("moved to"):
+            item(late["id"], "backlog", kind, title, text, **own)
+        elif decision.startswith("fixed") and done:
+            item(late["id"], "done", kind, title, text, only_existing=True, **own)
+    return items
+
+
+def due(items, recorded):
+    found = []
+    for item in items:
+        card = recorded.get(item["marker"]) or {}
+        stage = card.get("stage")
+        if stage == "gone" or (item.get("only_existing") and not card.get("ref")):
+            continue
+        if stage is None or STAGES.index(stage) < STAGES.index(item["stage"]):
+            found.append({**item, "ref": card.get("ref")})
+    return found
+
+
+def closed(view, types, recorded):
+    """Whether the board owes this delivery nothing, not even once it is published."""
+    return not due(wanted({**view, "published": True}, types), recorded)
