@@ -37,7 +37,7 @@ Seção nova "Quadro de tarefas" no `CLAUDE.md` do projeto, que vai no git:
 - `Colunas`: o nome real de cada etapa (backlog, planejado, fazendo, feito);
 - `Tipos`: o nome real de épico, história, tarefa e bug. "nenhum" no épico, quando a ferramenta não tem, deixa as tarefas sem ele.
 
-Seção de mesmo nome no `CLAUDE.local.md`, fora do git: `Site` e `Padrão de cards` (o caminho do arquivo, ou "nenhum").
+Seção de mesmo nome no `CLAUDE.local.md`, fora do git: `Site`, `Servidor` (o nome do servidor MCP do conector nesta máquina, como `mcp__<servidor>`) e `Padrão de cards` (o caminho do arquivo, ou "nenhum").
 
 O `kickoff` pergunta e preenche. Num projeto que ainda não respondeu, o `manager` pergunta no passo 1, em qualquer tamanho de entrega, porque a pequena não passa pelo passo 3.
 - O `status` lista a seção como não preenchida quando ela tem uma linha `_(...)_` ou não existe.
@@ -87,8 +87,9 @@ O `board` cobre a entrega atual, as preparações e as arquivadas que têm o ide
 
 ### A sincronização
 
-`references/board.md` é lido só quando o projeto tem quadro. Depois de cada momento da tabela e no fechamento, o `manager` roda `board --begin`, despacha o agente novo `board` em segundo plano, no modelo mais barato, e segue a entrega.
-- **O agente** só tem as ferramentas do conector: sem shell e sem ler nem gravar arquivo, para o texto de um card não o levar a copiar um arquivo local para o quadro. Recebe no pedido a lista e o conteúdo do padrão de cards, e devolve uma linha por item, com o card, a etapa ou a falha.
+`references/board.md` é lido só quando o projeto tem quadro. Depois de cada momento da tabela e no fechamento, o `manager` roda `board --begin`, despacha o agente do quadro em segundo plano, no modelo mais barato, e segue a entrega.
+- **O agente** só tem `ToolSearch` e as ferramentas do `Servidor`: sem shell, sem arquivos e sem os outros conectores da sessão, para o texto de um card não o levar a usá-los. Um agente do plugin não serve, porque a lista de ferramentas é fixa no arquivo e teria de nomear um fornecedor. O `kickoff` gera `.claude/agents/foreman-board.md` no projeto, com o servidor preenchido e fora do git, a partir de um modelo que só manda seguir o pedido; as regras moram em `references/board.md`. O arquivo só vale a partir da sessão seguinte: até lá, a falta dele é uma falha registrada. Recebe no pedido a lista e o conteúdo do padrão de cards, e devolve uma linha por item, com o card, a etapa ou a falha.
+- **Custo.** O teste gastou 97 mil tokens do modelo mais barato em 13 chamadas, com um card só. Por isso o agente faz uma busca por sincronização, com todos os marcadores e só os campos necessários, e vai direto à etapa final quando a transição existe. O `--end` registra os tokens, e o `history` os soma.
 - **O `manager`** registra o resultado no ledger e roda `board --end`. Se surgiu algo no meio, sincroniza de novo na mesma vez.
 - **Antes de criar,** procura o marcador. **Antes de mover,** lê a coluna: um card já adiante não volta e conta como cumprido. Exceção: um card em Feito numa entrega ainda não publicada é falha, para o dono ver.
 - **Nunca** apaga, nem toca um card fora do espaço configurado ou sem o marcador.
@@ -123,18 +124,15 @@ Nada sai da máquina enquanto o dono está fora (`references/autonomous.md`), e 
 
 As seções 3 a 9, 11 e 12 da checklist não se aplicam: não há dinheiro, conta, tela, escolha de stack nem dado de usuário do produto.
 
-## Premissas a provar antes do plano
+## Premissas, provadas antes do plano
 
-| Premissa | Se falhar |
-|---|---|
-| Um agente do plugin, em segundo plano e só com as ferramentas do conector, consegue usá-las | A sessão do `manager` sincroniza, com o custo de contexto mostrado ao dono antes do plano |
-| A escrita do conector passa no modo auto | O dono libera as ferramentas no projeto, ou cada sincronização pergunta |
-| A busca acha um card recém-criado pelo marcador | O agente lista os cards do épico em vez de buscar por texto |
-| O conector lê a coluna e aceita a transição pelo nome | A configuração guarda o id da transição |
+Com um card de teste no Jira e um plugin descartável:
+- um agente em segundo plano usa o conector, e no modo auto criar e mover passaram sem pergunta nem negação;
+- a busca pelo marcador achou o card logo depois de criado, e a linha voltou idêntica;
+- os nomes das transições são os das colunas, e todas aparecem a partir de qualquer uma;
+- com `tools: ToolSearch, mcp__<servidor>`, o agente usa só aquele conector. Com `mcp__*` fica sem ferramenta nenhuma, e com `disallowedTools` ainda alcança os outros conectores.
 
-A documentação do Claude Code diz que um agente em segundo plano mantém as ferramentas MCP, que `disallowedTools` tira as outras, e que o pedido de permissão dele aparece na sessão principal. Não diz como o modo auto trata uma escrita por conector.
-
-Pedem uma sessão numa conta com o conector, um card de teste e o ok do dono.
+Falta provar, na primeira tarefa do plano, que a busca com vários marcadores funciona e que o salto direto de Backlog a Feito é aceito. Se não, o agente faz uma busca por item ou move etapa por etapa, só com custo maior.
 
 ## Decisões do dono
 
@@ -169,4 +167,4 @@ Pedem uma sessão numa conta com o conector, um card de teste e o ok do dono.
 
 ## O que muda nos arquivos
 
-`ledger.py` e o teste novo, `gate.py` (a versão gravada), `agents/board.md`, `references/board.md`, uma linha no `SKILL.md` do `manager` (que tira outra), `kickoff` e os dois modelos, `docs/como-e-uma-entrega.md`, as linhas do mapa no `CLAUDE.md`, o README e os diagramas, o roadmap e o `UPGRADING.md`. "Ao atualizar": o `kickoff` acrescenta a seção e pergunta uma vez.
+`ledger.py` e o teste novo, `gate.py` (a versão gravada), `references/board.md`, uma linha no `SKILL.md` do `manager` (que tira outra), `kickoff`, os dois modelos, o do agente e o `gitignore`, `docs/como-e-uma-entrega.md`, as linhas do mapa no `CLAUDE.md`, o README e os diagramas, o roadmap e o `UPGRADING.md`. "Ao atualizar": o `kickoff` acrescenta a seção e pergunta uma vez.
