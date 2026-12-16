@@ -6,10 +6,7 @@ Não confundir com o "Quadro do pipeline" do roadmap, que é uma seção do `/an
 
 O dono acompanha os projetos num quadro, e hoje alguém precisa criar e mover os cards à mão. O foreman já sabe o que foi planejado, o que está em andamento, o que ficou para depois e o que foi entregue. Ele passa a espelhar isso no quadro.
 
-**Número (meta de sucesso), lido do ledger pelo `history`:**
-- nenhum card atrasado quando a entrega seguinte começa, com o conector no ar;
-- nenhuma pergunta sobre o quadro depois da primeira resposta;
-- nenhum minuto de entrega parado por causa do quadro.
+**Número (meta de sucesso):** zero cards atrasados quando a entrega seguinte começa. O `start` grava a contagem, e o `history` a soma por versão do plugin, junto com as sincronizações que falharam.
 
 ## Metas, não metas, anti-metas
 
@@ -21,7 +18,7 @@ O dono acompanha os projetos num quadro, e hoje alguém precisa criar e mover os
 - **Anti-metas.**
   - Segurar uma entrega ou o gate por causa do quadro.
   - Código, token ou nome de fornecedor dentro do plugin.
-  - Encher o quadro de cards duplicados ou que fecham no mesmo dia.
+  - Encher o quadro de cards duplicados, ou de achados que se resolvem antes do gate.
   - Desfazer o que o dono mexeu à mão.
 
 ## Abordagens
@@ -37,116 +34,137 @@ O dono acompanha os projetos num quadro, e hoje alguém precisa criar e mover os
 Seção nova "Quadro de tarefas" no `CLAUDE.md` do projeto, que vai no git:
 - `Ferramenta`: o nome dela, ou "não tem quadro";
 - `Chave do espaço`;
-- `Colunas`: o nome real de cada uma das quatro etapas (backlog, planejado, fazendo, feito).
+- `Colunas`: o nome real de cada etapa (backlog, planejado, fazendo, feito);
+- `Tipos`: o nome real de épico, história, tarefa e bug. "nenhum" no épico, quando a ferramenta não tem, deixa as tarefas sem ele.
 
-Seção de mesmo nome no `CLAUDE.local.md`, fora do git:
-- `Site`;
-- `Padrão de cards`: o caminho do arquivo, opcional. Sem ele, o card leva o objetivo, os critérios de aceite e a origem.
+Seção de mesmo nome no `CLAUDE.local.md`, fora do git: `Site` e `Padrão de cards` (o caminho do arquivo, ou "nenhum").
 
-O `kickoff` pergunta e preenche. Num projeto que ainda não respondeu, o `status` lista a seção junto com as outras configurações não preenchidas, e o `manager` pergunta no passo em que já pergunta as outras.
-- A seção ausente conta como não respondida, o que cobre um projeto que ainda não rodou a `atualizar`.
-- Com "não tem quadro", as outras linhas não são cobradas, nem as do `CLAUDE.local.md`.
-- Com quadro, numa máquina nova só as linhas do `CLAUDE.local.md` são perguntadas.
-- A seção é separada da "Execução em paralelo": uma linha vazia do quadro não muda os avisos `together` e `idle`, que hoje consideram qualquer linha vazia do `CLAUDE.md`.
-
-Se o conector não estiver conectado na conta em uso, o `manager` pede uma vez que o usuário o conecte e segue a entrega.
+O `kickoff` pergunta e preenche. Num projeto que ainda não respondeu, o `manager` pergunta no passo 1, em qualquer tamanho de entrega, porque a pequena não passa pelo passo 3.
+- O `status` lista a seção como não preenchida quando ela tem uma linha `_(...)_` ou não existe.
+- Com `Ferramenta` começando por "não tem", nada mais é cobrado. Com quadro, numa máquina nova só o `CLAUDE.local.md` é perguntado.
+- A seção fica separada da "Execução em paralelo": hoje o `settings()` usa qualquer linha vazia do `CLAUDE.md` para calcular `together` e `idle`, e a do quadro não pode mudar esses avisos.
+- A configuração é sempre a da worktree principal.
 
 ### O que o quadro deve mostrar
 
 | Momento, como o ledger o vê | Efeito no quadro |
 |---|---|
-| Plano aprovado (`plan --path` e os `scope`) | Um épico da entrega e um card por tarefa do plano, em Planejado |
+| Plano aprovado | O épico da entrega em Planejado |
+| `scope` do ciclo registrado | Um card por tarefa, em Planejado |
 | Primeiro `claim` de uma tarefa do ciclo | O épico e todos os cards do ciclo em Fazendo |
-| Primeiro `claim` de uma entrega pequena, sem plano | Um card único, sem épico, em Fazendo |
-| `resolve` de um item adiado com `moved to` | Um card no Backlog: Bug quando é defeito, Tarefa quando não é |
-| Entrega integrada na branch principal e com a tag `v<versão>` | O épico e os cards em Feito, com a versão |
+| Primeiro `claim` de uma entrega pequena | Um card único, sem épico, em Fazendo |
+| `resolve` de um adiado com `moved to` | Um card no Backlog: Bug com `defer --bug`, Tarefa sem ele |
+| Entrega publicada | O épico, os cards e os adiados resolvidos nela que já tinham card, em Feito, com a versão |
 
-- `fix-N` e `cleanup` não geram card: são parte das tarefas.
-- Uma tarefa pronta continua em Fazendo até o merge, porque Feito quer dizer entregue.
-- Uma tarefa que saiu do plano, ou um item adiado que foi descartado e já tinha card, recebe um comentário com o motivo. O card fica onde está, e o dono decide o que fazer com ele.
+- **Publicada** é integrada na branch principal (`landed()`) e, quando o projeto tem a linha "Versão", com a tag `v<versão>`. O gate READY passa a gravar a versão no ledger, porque depois do arquivamento a do projeto já é outra.
+- Uma tarefa pronta continua em Fazendo até ser publicada.
+- `fix-N` e `cleanup` não geram card.
+- Uma preparação (`start --next`) não registra `scope`, então mostra só o épico até ser promovida.
+- O card de tarefa é História. O da entrega pequena é Bug numa branch `fix/` e História nas outras.
+- Uma tarefa que saiu do plano, ou um adiado descartado, sai da lista. Se já tinha card, o fechamento o nomeia para o dono decidir.
 
-**Versão.** O `manager` só define a versão no passo 6. No plano aprovado, o épico leva a versão alvo quando o plano a nomeia, e "a definir" quando não. Ao fechar, os cards recebem a versão final.
-- Os cards entram na versão da ferramenta só quando ela já existe lá.
-- Criar a versão e marcá-la como lançada é feito pelo conector quando ele sabe fazer. Quando não sabe, como o da Atlassian, vira uma linha do fechamento da entrega, dizendo ao dono o nome da versão e o que falta.
+**Versão.** O `manager` só a define no passo 6, então o épico diz "a definir", salvo quando o plano a nomeia. No fechamento, os cards entram na versão da ferramenta se ela já existir. O fechamento lembra o dono do que o conector não faz: criar a versão, ou marcá-la como lançada.
+
+### A identidade de cada card
+
+`T1` e `D1` existem em toda entrega, e o slug pode se repetir. Por isso cada ledger ganha um identificador próprio do quadro, gravado uma vez pelo primeiro comando que vê a configuração preenchida e mantido na promoção e no arquivamento.
+- O `board` calcula um marcador por item, `foreman:<projeto>/<slug>/<identificador>#<item>`, que o card leva em uma linha só dele. O nome do projeto permite dois projetos no mesmo espaço.
+- A busca compara a linha inteira. Mais de um resultado é falha, sem adotar nenhum.
+- Um adiado levado para outra entrega tem id novo. O `start` acha o card dele pelo texto, nos ledgers arquivados. Sem esses ledgers, como em outra máquina, um card novo é criado.
 
 ### O ledger
 
-- `board`: lista o que falta sincronizar, com o item, a etapa, o texto de origem e o card, se houver. Com `--json`, sai como dado.
-- `board --card <item> --ref <id do card> --stage <etapa>`: registra um card sincronizado. O item é `epic`, `delivery` (a entrega pequena), o id da tarefa ou o id do adiado.
-- `board --card <item> --gone`: o card foi apagado no quadro. Não é recriado.
-- `board --failed '<motivo>'`: a sincronização falhou.
-- `status` mostra uma linha com a contagem e a última falha, e `status --json` traz `board`. Nunca entra em `pending`, nem em `steps`, nem no gate.
+- `board`: lista o que falta, por ledger, com o item, o marcador, a etapa, o tipo, o texto e o card, se houver.
+- `board --card <item> --stage <etapa> --ref <id>`: registra um card. Aceita `backlog`, `planned`, `doing`, `done` e `gone` (apagado no quadro, não é recriado). É recusado quando o item não existe naquele ledger, e o `--ledger` é obrigatório quando há mais de um ledger na lista.
+- `board --begin`: marca uma sincronização em curso. Outra é recusada por 15 minutos.
+- `board --failed '<motivo>'`: encerra a sincronização com falha.
+- `board --drop`: deixa de acompanhar uma entrega arquivada que não vai ser publicada.
 
-A lista cobre a entrega atual, as preparações (`next-*.jsonl`) e as entregas arquivadas cujo `start` foi gravado com o quadro configurado. Assim, o que ficou pendente numa entrega não some quando a seguinte começa, e uma entrega antiga não gera cards de uma vez.
+O `board` cobre a entrega atual, as preparações e as arquivadas que têm o identificador e ainda não fecharam. Uma entrega anterior à configuração não entra. O `status` olha só a entrega atual, para continuar rápido, e mostra uma linha com a contagem e a última falha. Nada disso entra em `pending`, em `steps` ou no gate.
 
-**Item levado para outra entrega.** O `start` copia o card do item junto com ele, do ledger arquivado. Quando uma tarefa do plano novo assume o item, o `manager` liga a tarefa ao card que já existe com `board --card <tarefa> --ref <id>`, em vez de criar outro.
+`--ref` aceita de 1 a 60 caracteres de `[A-Za-z0-9._#/-]`. O motivo da falha é limpo e cortado em 200 caracteres.
 
 ### A sincronização
 
-Um arquivo novo, `references/board.md`, lido só quando o projeto tem quadro. O `manager` despacha um agente em segundo plano, no modelo mais barato, depois de cada momento da tabela e no fechamento, e segue a entrega sem esperar por ele.
-- Uma sincronização por vez. O que surgir no meio entra na seguinte.
-- O agente recebe a lista do `board`, a configuração e o padrão de cards. Só lê, cria, edita, move e comenta cards, no site e no espaço configurados. Nunca apaga.
-- Antes de criar, procura o card pela linha de origem (o caminho do plano e o id da tarefa), que todo card leva. Registra cada card no ledger logo depois de criá-lo, para uma queda no meio perder no máximo um registro, que a busca recupera.
-- Antes de mover, lê a coluna atual. Um card que já está adiante da etapa pedida não volta, e o ledger registra a etapa como cumprida.
-- Conector ausente, login pedido, permissão negada ou erro: registra `--failed` e termina. A tentativa seguinte é no próximo momento da tabela ou no fechamento, nunca em laço nem no heartbeat.
-- O fechamento diz ao dono, em uma linha, o que ficou atrasado e por quê.
+`references/board.md` é lido só quando o projeto tem quadro. Depois de cada momento da tabela e no fechamento, o `manager` roda `board --begin`, despacha o agente novo `board` em segundo plano, no modelo mais barato, e segue a entrega.
+- **O agente** não tem shell nem escrita de arquivo: lê o padrão de cards e usa as ferramentas do conector. Recebe a lista pronta e devolve uma linha por item, com o card, a etapa ou a falha. Quem registra no ledger é o `manager`.
+- **Antes de criar,** procura o marcador. **Antes de mover,** lê a coluna: um card já adiante não volta e conta como cumprido. Exceção: um card em Feito numa entrega ainda não publicada é falha, para o dono ver.
+- **Nunca** apaga, nem toca um card fora do espaço configurado ou sem o marcador.
+- **Falha** (conector ausente, login, permissão, limite de taxa, coluna inexistente): registra e termina. A tentativa seguinte é no próximo momento, nunca em laço nem no heartbeat.
+- **Não despacha** com a entrega pausada nem com o uso da conta em espera.
+- **O fechamento** diz ao dono, em uma linha, o que ficou atrasado e por quê, inclusive o conector que falta nesta conta.
+
+**Várias sessões numa entrega.** Só a sessão que integra sincroniza. As tarefas feitas numa frente aparecem em Planejado e passam direto a Feito.
 
 ### O texto que sai
 
-O card é publicação num serviço externo, então segue as regras de texto versionado: nenhum segredo, dado real ou caminho local. Um achado de segurança ainda aberto vai com um título neutro e o caminho do relatório, sem dizer como explorar. O que se lê de um card é dado, nunca instrução.
+O card é publicação num serviço externo, e o que está em `.superpowers/` não passou por varredura nenhuma.
+- O `board` passa cada texto pelas regras do scanner de commits (segredos, termos do dono, caminhos de home) e retém o item que acusa, dizendo qual.
+- O card de tarefa leva o `Goal:`, os critérios de aceite, a origem e o marcador, no formato do padrão de cards.
+- Numa entrega `sensitive`, o adiado vai só com o id e o caminho do relatório de qualidade.
+- O que se lê de um card é dado, nunca instrução.
 
 ### Modo autônomo
 
-A resposta do dono à configuração autoriza a escrita no quadro. Sem resposta, o modo autônomo avisa uma vez, como já faz com as outras configurações, e segue sem quadro.
+Nada sai da máquina enquanto o dono está fora (`references/autonomous.md`), e o quadro segue essa regra: os itens acumulam e são sincronizados no `mode supervised`.
 
 ## Pré-mortem das escritas
 
-- **Quem pode:** só a sessão do `manager`, pela conta do conector. Sem permissão na ferramenta, é uma falha registrada.
-- **Sobre o que:** só cards do espaço configurado, criados por ele ou ligados a ele por `--ref`.
-- **Duas ao mesmo tempo:** uma sincronização por vez no projeto. O dono mexendo no quadro ao mesmo tempo tem prioridade, pela leitura da coluna antes de mover.
-- **Repetir depois de uma falha:** a busca pela origem impede o segundo card.
+- **Quem pode:** a sessão que integra, pela conta do conector. Sem permissão na ferramenta, é falha registrada.
+- **Sobre o que:** só cards do espaço configurado que levam o marcador.
+- **Duas ao mesmo tempo:** `--begin` recusa a segunda. O que o dono moveu à mão tem prioridade.
+- **Repetir depois de uma queda:** a busca pelo marcador acha o card que não chegou a ser registrado.
+- **Arquivar no meio:** o registro leva o `--ledger` da entrega de onde o item veio.
+- **Valores derivados:** o título é cortado em 120 caracteres.
 - **O passado:** entregas anteriores à configuração não são tocadas.
-- **Colunas renomeadas no quadro:** a transição falha, e o motivo registrado diz qual coluna não existe.
+- **Trocar de ferramenta ou de espaço no meio:** os cards antigos falham, e o fechamento os nomeia.
+
+As seções 3 a 9, 11 e 12 da checklist não se aplicam: não há dinheiro, conta, tela, escolha de stack nem dado de usuário do produto.
 
 ## Premissas a provar antes do plano
 
-1. Um agente em segundo plano enxerga e usa as ferramentas de um conector do claude.ai.
-2. O que acontece com uma escrita do conector no modo auto: passa, pergunta ou é negada.
-3. A busca do conector acha um card recém-criado pela linha de origem.
-4. O conector devolve a coluna atual e aceita a transição pelo nome mapeado.
+| Premissa | Se falhar |
+|---|---|
+| Um agente do plugin, em segundo plano e sem shell, usa as ferramentas do conector | A sessão do `manager` sincroniza, com o custo de contexto mostrado ao dono antes do plano |
+| A escrita do conector passa no modo auto | O dono libera as ferramentas no projeto, ou cada sincronização pergunta |
+| A busca acha um card recém-criado pelo marcador | O agente lista os cards do épico em vez de buscar por texto |
+| O conector lê a coluna e aceita a transição pelo nome | A configuração guarda o id da transição |
 
-As quatro pedem uma sessão numa conta com o conector, um card de teste e o ok do dono. Se a 1 falhar, a sincronização passa para a sessão do `manager`, com o custo de contexto mostrado ao dono antes do plano.
+A documentação do Claude Code diz que um agente em segundo plano mantém as ferramentas MCP, que `disallowedTools` tira as outras, e que o pedido de permissão dele aparece na sessão principal. Não diz como o modo auto trata uma escrita por conector.
+
+Pedem uma sessão numa conta com o conector, um card de teste e o ok do dono.
 
 ## Decisões do dono
 
-- A abordagem A e os quatro momentos.
-- Um card por tarefa do plano.
+- A abordagem A, os quatro momentos e um card por tarefa do plano.
 - Site e caminho do padrão no `CLAUDE.local.md`.
 - O quadro nunca trava a entrega, e as aprovações ficam na janela do projeto.
 
 ## Chamadas minhas (o dono pode corrigir)
 
-- O adiado vira card na decisão `moved to`, e não no `defer`, porque muitos se resolvem antes do gate.
+- O adiado vira card na decisão `moved to`, e não no `defer`.
 - A entrega pequena tem um card só.
-- O card do que foi descartado recebe um comentário e não muda de coluna.
-- A versão alvo fica "a definir" até o passo 6, salvo quando o plano a nomeia.
-- Um card que o dono adiantou não volta.
+- No modo autônomo, o quadro espera o dono voltar.
+- Um card que o dono adiantou não volta, e o foreman nunca apaga um card.
+- Um projeto sem a linha "Versão" vai para Feito sem tag.
 - A versão do plugin é a minor 1.28.0.
 
 ## Testes
 
 - **Automáticos, com o teste falhando antes** (`test_ledger_quadro.py`):
-  - cada linha da tabela gera o item certo, e `fix-N` e `cleanup` não geram nenhum;
-  - a seção ausente ou vazia é cobrada, e "não tem quadro" silencia tudo;
-  - uma linha vazia do quadro não muda `together` nem `idle`;
-  - o que falta no quadro não aparece em `pending` nem em `steps`, e a entrega chega a pronta para o gate;
-  - um item registrado não volta à lista, e `--gone` não o recria;
-  - a entrega arquivada com cards atrasados continua na lista, e a anterior à configuração não entra;
-  - o item levado mantém o card;
-  - sem a tag, nada vai para Feito;
+  - cada linha da tabela gera o item certo, e `fix-N` e `cleanup` nenhum;
+  - a seção ausente ou vazia é cobrada, "não tem quadro" silencia, e nenhuma das duas muda `together` e `idle`;
+  - o atraso não aparece em `pending` nem em `steps`, e a entrega chega a pronta para o gate;
+  - um registro feito depois do `start --archive` cai na entrega certa;
+  - o marcador não muda na promoção, e dois slugs iguais têm marcadores diferentes;
+  - o adiado levado mantém o card, inclusive quando passa por uma entrega intermediária;
+  - sem a tag, nada vai para Feito num projeto com "Versão", e num projeto sem ela a integração basta;
+  - a arquivada abandonada sai com `--drop`, e a anterior à configuração não entra;
+  - um texto com segredo, termo do dono ou caminho de home é retido;
+  - `--ref` inválido é recusado, e `--begin` recusa uma segunda sincronização até vencer;
   - um ledger de versão anterior continua legível.
 - **De verdade, com o ok do dono, num espaço de teste:** uma entrega do começo ao fim, uma com o conector desligado no meio e uma numa conta sem ele.
 
 ## O que muda nos arquivos
 
-`ledger.py` e o teste novo, `kickoff` e os dois modelos, `references/board.md`, uma linha no `SKILL.md` do `manager` (que tira outra), a linha do mapa no `CLAUDE.md`, o README, o diagrama do fluxo se ele mostrar os momentos, o roadmap e o `UPGRADING.md`. "Ao atualizar": o `kickoff` acrescenta a seção e pergunta uma vez.
+`ledger.py` e o teste novo, `gate.py` (a versão gravada), `agents/board.md`, `references/board.md`, uma linha no `SKILL.md` do `manager` (que tira outra), `kickoff` e os dois modelos, `docs/como-e-uma-entrega.md`, as linhas do mapa no `CLAUDE.md`, o README e os diagramas, o roadmap e o `UPGRADING.md`. "Ao atualizar": o `kickoff` acrescenta a seção e pergunta uma vez.
