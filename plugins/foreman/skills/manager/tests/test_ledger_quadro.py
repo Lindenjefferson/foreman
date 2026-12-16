@@ -23,7 +23,8 @@ def fresh(configured=True):
     """No delivery, no report, on main; the project has a board or has not answered yet."""
     git(repo, "checkout", "-q", "main")
     for path in glob.glob(os.path.join(FOLDER, "*.jsonl")) + glob.glob(os.path.join(FOLDER, "board-sync*")):
-        os.remove(path)
+        if path != LEGACY:
+            os.remove(path)
     shutil.rmtree(os.path.join(repo, "docs", "quality-reports"), ignore_errors=True)
     put("CLAUDE.md", SECTION if configured else "# App\n")
     put("CLAUDE.local.md", LOCAL)
@@ -280,14 +281,87 @@ git(repo, "worktree", "remove", "--force", tree)
 
 # an older ledger
 fresh()
-shutil.copy(os.path.join(repo, "docs", "plano.md"), os.path.join(repo, "docs", "x.md"))
-with open(LEGACY, "w", encoding="utf-8", newline="\n") as handle:
-    for entry in ({"type": "start", "slug": "old", "base": "abc"},
-                  {"type": "run", "agent": "dev", "task": "T1", "verdict": "DONE", "open": 0}):
-        handle.write(json.dumps({**entry, "head": "", "summary": "", "at": "2026-10-01T10:00:00+00:00"}) + "\n")
 for args in (("status",), ("board",), ("history", LEGACY)):
     out = run(*args, ledger=LEGACY)
     check(f"a ledger with no board entry still reads: {args[0]}", out.returncode == 0, out.stderr)
+
+# one sync at a time
+SYNC = os.path.join(FOLDER, "board-sync.json")
+
+
+def begin():
+    return run("board", "--begin")
+
+
+def stale(text=None):
+    put(".superpowers/board-sync.json", text or json.dumps({"at": "2026-01-01T00:00:00+00:00", "token": "velho"}))
+
+
+fresh()
+check("--begin with no delivery is refused", begin().returncode != 0 and not os.path.exists(SYNC))
+run("start", "--slug", "a", "--plan", "docs/plano.md")
+token = begin().stdout.strip()
+check("--begin prints a token", re.fullmatch(r"[0-9a-f]{12}", token), token)
+check("board says a sync is open", board().get("open") is True, board())
+check("a second --begin is refused", begin().returncode != 0)
+run("start", "--slug", "b", "--archive", "--plan", "docs/plano.md")
+check("still refused after an archive", begin().returncode != 0)
+check("--end with another token is refused", run("board", "--end", "outro").returncode != 0 and os.path.exists(SYNC))
+check("--end closes it and records the tokens", run("board", "--end", token, "--tokens", "500").returncode == 0
+      and not os.path.exists(SYNC) and lines()[-1].get("tokens") == 500 and board().get("open") is False, lines()[-1])
+check("--end twice is refused", run("board", "--end", token).returncode != 0)
+token = begin().stdout.strip()
+check("a reason out of the list is refused", run("board", "--failed", "o conector caiu", "--token", token).returncode != 0
+      and os.path.exists(SYNC))
+check("--failed needs the token", run("board", "--failed", "login").returncode != 0 and os.path.exists(SYNC))
+check("--failed closes it", run("board", "--failed", "login", "--token", token).returncode == 0 and not os.path.exists(SYNC))
+check("the failure shows in status and in board", status()["board"]["last_failure"] == "login"
+      and "login" in run("status").stdout and board()["last_failure"] == "login", status()["board"])
+token = begin().stdout.strip()
+run("board", "--end", token)
+check("a sync that worked clears it", status()["board"]["last_failure"] is None, status()["board"])
+for name, text in (("after 15 minutes", None), ("with a corrupt mark", "{"), ("with a mark of another shape", "[]")):
+    stale(text)
+    out = begin()
+    check(f"--begin is taken {name}", out.returncode == 0, out.stderr)
+check("the --end of the sync that lost its mark is refused and keeps the new one",
+      run("board", "--end", "velho").returncode != 0 and os.path.exists(SYNC))
+for name, prepare in (("no mark", lambda: os.remove(SYNC)), ("an expired mark", stale)):
+    prepare()
+    racing = [subprocess.Popen([sys.executable, LEDGER, "board", "--begin"], cwd=repo, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL) for _ in range(4)]
+    codes = [process.wait() for process in racing]
+    check(f"four at once with {name}: one passes", codes.count(0) == 1, codes)
+os.remove(SYNC)
+run("pause", "--text", "volto já")
+out = begin()
+check("refused while paused, saying so", out.returncode != 0 and "paused" in out.stderr, out.stderr)
+run("resume")
+run("mode", "autonomous")
+out = begin()
+check("refused in autonomous mode, saying so", out.returncode != 0 and "autonomous" in out.stderr and not os.path.exists(SYNC),
+      out.stderr)
+
+# the numbers
+run("start", "--slug", "c", "--archive")
+check("in autonomous mode nothing counts as late", lines()[0].get("board_late") == 0, lines()[0])
+run("plan", "--path", "docs/plano.md")
+put(".superpowers/ledger-ruim.jsonl", "{\n")
+run("start", "--slug", "d", "--archive")
+check("start counts the cards the earlier deliveries owe, a corrupt one aside", lines()[0].get("board_late") == 3, lines()[0])
+run("start", "--slug", "e", "--next")
+run("start", "--slug", "e", "--archive")
+check("a promoted start counts them too", lines()[0].get("board_late") == 3, lines()[0])
+add("dev", "DONE", "T1")
+run("board", "--failed", "other", "--token", begin().stdout.strip())
+run("board", "--end", begin().stdout.strip(), "--tokens", "70")
+run("board", "--end", begin().stdout.strip(), "--tokens", "30")
+out = json.loads(run("history", "--json", MAIN, LEGACY).stdout)
+check("history sums them by version, zero for an older ledger", sorted(
+    (group["board"] for group in out["versions"].values()), key=str) == [
+    {"late": 0, "failed": 0, "tokens": 0}, {"late": 3, "failed": 1, "tokens": 100}], out)
+check("history prints them", "board: 3 cards late, 1 sync failed, 100 tokens" in run("history", MAIN).stdout,
+      run("history", MAIN).stdout)
 
 print("ALL PASS" if all(results) else f"{results.count(False)} FAILED")
 sys.exit(0 if all(results) else 1)
