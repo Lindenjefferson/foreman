@@ -189,3 +189,16 @@ O `view` é um dicionário com: `slug`, `project`, `board_id`, `branch`, `plan` 
 - [ ] **Passo 3.** Rodar `board` nesta conta, sem o conector: a falha é registrada, e a entrega segue.
 - [ ] **Passo 4.** Revisão Fable do diff inteiro, uma rodada de correção e os cinco comandos de novo.
 - [ ] **Passo 5.** Abrir o PR com o texto anonimizado. Merge, tag e instalação só com pedido do dono.
+
+## Achados da Tarefa 0
+
+O FOREMAN-45 foi apagado antes do teste, que usou um card novo, o FOREMAN-46, também já apagado.
+
+- Uma consulta com dois marcadores unidos por `OR` devolveu só o card certo, com a linha do marcador inteira.
+- O salto direto de Backlog a Feito foi aceito duas vezes.
+- Não houve pedido de permissão nem negação.
+- Custo: 94.962 tokens em 9 chamadas, 29 s.
+
+## Errata
+
+- O registro é feito pelo marcador (`board --card '<marcador>'`), e não por `--ledger` e item: um `start --archive` no meio da sincronização trocava o conteúdo do caminho listado. Achado da revisão final.

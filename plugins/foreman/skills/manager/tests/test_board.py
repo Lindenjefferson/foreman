@@ -38,7 +38,9 @@ got = project("## Quadro de tarefas\n\n- Ferramenta: _(o nome)_\n- Chave do espa
 check("placeholders: unanswered, each line named once, the missing ones too", got["state"] == "unanswered"
       and [row["line"] for row in got["unfilled"]] == ["Ferramenta", "Chave do espaço", "Colunas", "Tipos"], got)
 for answer in ("- Ferramenta: não tem quadro", "- Ferramenta: Não temos quadro", "- Ferramenta: nenhum",
-               "Não temos quadro."):
+               "Não temos quadro.", '- Ferramenta: "não tem quadro"', "- Ferramenta: “não tem quadro”",
+               "- Ferramenta: 'nenhum'", "- Ferramenta: n/a", "- Ferramenta: ainda não temos",
+               "Este projeto não tem quadro.", "- **Ferramenta:** não tem quadro"):
     got = project(f"## Quadro de tarefas\n\n{answer}\n- Colunas: _(x)_\n")
     check(f"no board in other words: {answer}", got["state"] == "none" and not got["unfilled"], got)
 got = project(SHARED, LOCAL)
@@ -47,6 +49,14 @@ check("filled: on, with the four columns and types", got["state"] == "on" and no
       and got["types"] == {"epic": "Epic", "story": "História", "task": "Tarefa", "bug": "Bug"}, got)
 check("filled: tool, space, site and server without backticks, no standard", (got["tool"], got["space"], got["site"],
       got["server"], got["standard"]) == ("Exemplo", "APP", "exemplo.test", "mcp__exemplo", None), got)
+for note in ("Não apagar cards do quadro à mão.", "- Sem mexer nas colunas do quadro sem avisar"):
+    got = project(SHARED.replace("- Ferramenta: Exemplo", f"{note}\n- Ferramenta: Exemplo"), LOCAL)
+    check(f"a note about the board does not turn it off: {note}", got["state"] == "on", got)
+got = project("## Quadro de tarefas\n\nOnde o dono acompanha.\nSem quadro, a primeira linha diz que não tem.\n\n"
+              "- Ferramenta: _(x)_\n")
+check("the template's prose, wrapped, is no answer", got["state"] == "unanswered", got)
+got = project(SHARED.replace("épico=Epic", 'épico="nenhum"'), LOCAL.replace("nenhum", '"nenhum"'))
+check("quotes are no part of a value", got["types"]["epic"] == "nenhum" and got["standard"] is None, got)
 for local in (None, "# Local\n"):
     got = project(SHARED, local)
     check("CLAUDE.local.md empty: unanswered, only its lines", got["state"] == "unanswered"

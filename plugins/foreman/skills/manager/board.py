@@ -25,7 +25,10 @@ COLUMNS = {"backlog": "backlog", "planejado": "planned", "fazendo": "doing", "fe
 TYPES = {"epico": "epic", "historia": "story", "tarefa": "task", "bug": "bug"}
 SHARED = (("Ferramenta", "tool"), ("Chave do espaço", "space"), ("Colunas", "columns"), ("Tipos", "types"))
 LOCAL = (("Site", "site"), ("Servidor", "server"), ("Padrão de cards", "standard"))
-NO_BOARD = re.compile(r"(nao|nenhuma?|sem)\b")
+NO_BOARD = re.compile(r"(?:ainda )?(?:nao|nenhuma?|sem|none)\b|n/a")
+NO_BOARD_PROSE = re.compile(r"(?:[-*] )?(?:(?:o|este) projeto )?(?:ainda )?(?:nao (?:tem|temos|ha|usa|usamos)|sem) "
+                            r"(?:um )?quadro(?: de tarefas)?\W*")
+QUOTES = " `\"'“”‘’"
 SERVER = re.compile(r"mcp__[A-Za-z0-9_-]+")
 TITLE = 120
 SCANNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks", "pre-commit-secret-scan.py")
@@ -56,9 +59,9 @@ def answers(rows):
     """{label: value} of the filled "- Label (note): value" lines; a _(...)_ placeholder is no answer."""
     found = {}
     for row in rows or []:
-        line = re.match(r"[-*][ \t]+([^:(]+?)[ \t]*(?:\([^)]*\))?[ \t]*:(.*)$", row)
-        if line and "_(" not in line.group(2) and line.group(2).strip(" `"):
-            found.setdefault(plain(line.group(1)), line.group(2).strip(" `"))
+        line = re.match(r"[-*][ \t]+([^:(]+?)[ \t]*(?:\([^)]*\))?[ \t]*:(.*)$", row.replace("**", ""))
+        if line and "_(" not in line.group(2) and line.group(2).strip(QUOTES):
+            found.setdefault(plain(line.group(1)), line.group(2).strip(QUOTES))
     return found
 
 
@@ -67,8 +70,8 @@ def pairs(text, names):
     found = {}
     for part in (text or "").split(","):
         key, _, value = part.partition("=")
-        if plain(key) in names and value.strip(" `"):
-            found[names[plain(key)]] = value.strip(" `")
+        if plain(key) in names and value.strip(QUOTES):
+            found[names[plain(key)]] = value.strip(QUOTES)
     return found if len(found) == len(names) else None
 
 
@@ -81,8 +84,8 @@ def config(root):
     if rows is None:
         return {"state": "unanswered", "unfilled": [{"file": "CLAUDE.md", "line": None}], **values}
     given = answers(rows)
-    if NO_BOARD.match(plain(given.get("ferramenta", ""))) or any(
-            re.match(r"(?:[-*] )?(nao|sem)\b.*\bquadro", plain(row)) for row in rows):
+    if NO_BOARD.match(plain(given.get("ferramenta", ""))) or (
+            not given.get("ferramenta") and any(NO_BOARD_PROSE.fullmatch(plain(row)) for row in rows)):
         return {"state": "none", "unfilled": [], **values}
     values.update({key: given.get(plain(label)) for label, key in SHARED})
     values.update(columns=pairs(values["columns"], COLUMNS), types=pairs(values["types"], TYPES))

@@ -41,7 +41,7 @@ Commands
   sensitive --reason <text>                                   the delivery touches a sensitive domain (step 0)
   resolve --id <id> --decision <text>                         the final decision on a deferred item
   board   [--json]                                            the cards the project's task board is behind on
-  board   --card <item> --stage backlog|planned|doing|done|gone [--ref <card>]
+  board   --card <item or marker> --stage backlog|planned|doing|done|gone [--ref <card>]
                                                               one card done on the board (gone: deleted there)
   board   --begin | --end <token> [--tokens N] | --failed <reason> --token <token>
                                                               one sync of the board at a time: begin prints the token
@@ -97,9 +97,10 @@ board.py says what the board should show; board lists what it is behind on (item
 preparation and the archived ones that still owe a card, each with its ledger. The first start or board that sees the
 "Quadro de tarefas" section filled gives the ledger an id (a board entry), which its markers carry; a delivery archived
 before it has none and is never listed. An archived one leaves once nothing is owed even after publishing, or with
---drop. Published is landed and, when the gate recorded a version, tagged v<version>. --card records a card by its
-marker; it is refused for an item the ledger does not have, for a --ref already tied to another marker, and, with no
---ledger, for an item two deliveries have. A deferred item moved to the delivery start opens brings, from the ledgers
+--drop. Published is landed and, when the gate recorded a version, tagged v<version>. --card records a card,
+named by the marker board listed, which finds its delivery even when it was archived or promoted meanwhile, or by the
+item's id in one ledger; it is refused for an item no ledger has, for a --ref already tied to another marker, and, with
+no --ledger, for an id two deliveries have. A deferred item moved to the delivery start opens brings, from the ledgers
 beside it, its marker, its bug mark and its record, when a single origin has its text; from then on the delivery that
 began last answers for it, and a record made through the origin's ledger is written there. Until that delivery decides
 it, nobody lists it. orphans are the cards of a task out of the scope or of an item discarded, for the user to decide.
@@ -2577,7 +2578,7 @@ def resolve(args):
 
 BOARD_SYNC_MINUTES = 15
 BOARD_FAILURES = ("connector", "login", "permission", "rate-limit", "column", "duplicate", "moved-back", "other")
-BOARD_REF = re.compile(r"[A-Za-z0-9._#/-]{1,60}")
+BOARD_REF = re.compile(r"[A-Za-z0-9#][A-Za-z0-9._#/-]{0,59}")
 
 
 def tolerant(path):
@@ -2768,6 +2769,9 @@ def board_status(entries, ledger, integrated):
 
 
 def board_line(found):
+    if found["state"] == "unanswered" and all(row["file"] == "CLAUDE.local.md" for row in found["unfilled"]):
+        return ("unfilled on this machine, " + ", ".join(row["line"] for row in found["unfilled"])
+                + " of Quadro de tarefas in CLAUDE.local.md: ask the user and write the answer")
     if found["state"] == "unanswered":
         return ("unfilled, " + "; ".join(f"{row['file']}: {row['line'] or 'section Quadro de tarefas'}"
                                          for row in found["unfilled"])
@@ -2839,27 +2843,34 @@ def board_record(args, ledgers, types):
     if not args.stage:
         sys.exit("--card needs --stage")
     if args.ref is not None and not BOARD_REF.fullmatch(args.ref):
-        sys.exit("--ref takes 1 to 60 characters of A-Z a-z 0-9 . _ # / -")
+        sys.exit("--ref takes 1 to 60 characters of A-Z a-z 0-9 . _ # / -, the first a letter, a digit or #")
     by_path = dict(ledgers)
     named = os.path.abspath(args.ledger)
-    places = [named] if args.named else [path for path, *_ in board_open(ledgers, types)]
+    marked = args.card.startswith("foreman:")
+    places = list(by_path) if marked else [named] if args.named else [path for path, *_ in board_open(ledgers, types)]
     found = []
     for path in places:
         entries = by_path.get(path, [])
         items = {item["item"] for item in board.wanted({**view_of(entries, path), "published": True}, types)} | {
             late["id"] for late in deferred(entries)} | {
             card["item"] for card in board_records(entries).values()} if entries else set()
-        if args.card in items:
+        if marked:
+            records = {mark for mark in board_records(entries)}
+            hit = args.card in records or args.card in {board_marker(entries, path, item) for item in items}
+        else:
+            hit = args.card in items
+        if hit:
             found.append(path)
     if not found:
         sys.exit(f"no item {args.card} in " + (named if args.named else "the deliveries the board follows"))
-    if len(found) > 1:
+    if len(found) > 1 and not marked:
         sys.exit(f"{args.card} is in more than one delivery: name its ledger with --ledger, one of " + ", ".join(found))
-    marker = next((mark for mark, card in board_records(by_path[found[0]]).items() if card["item"] == args.card),
-                  None) or board_marker(by_path[found[0]], found[0], args.card)
+    marker = args.card if marked else next(
+        (mark for mark, card in board_records(by_path[found[0]]).items() if card["item"] == args.card),
+        None) or board_marker(by_path[found[0]], found[0], args.card)
     target = board_holders(ledgers).get(marker, found[0])
     item = next((late["id"] for late in deferred(by_path[target])
-                 if board_marker(by_path[target], target, late["id"]) == marker), args.card)
+                 if board_marker(by_path[target], target, late["id"]) == marker), marker.rsplit("#", 1)[1])
     known = {mark: card for _, entries in ledgers for mark, card in board_records(entries).items()}
     ref = args.ref or (known.get(marker) or {}).get("ref")
     if not ref and args.stage != "gone":
@@ -3935,7 +3946,7 @@ def main():
     command.set_defaults(run=defer)
     command = commands.add_parser("board")
     command.add_argument("--json", action="store_true")
-    command.add_argument("--card", metavar="ITEM", help="the item whose card was done on the board")
+    command.add_argument("--card", metavar="ITEM", help="the marker, or the id, of the item whose card was done")
     command.add_argument("--stage", choices=(*board.STAGES, "gone"))
     command.add_argument("--ref", help="the card's id on the board")
     command.add_argument("--begin", action="store_true", help="open a sync; prints the token that closes it")

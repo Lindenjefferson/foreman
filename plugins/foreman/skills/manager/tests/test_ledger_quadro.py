@@ -130,6 +130,7 @@ for name, args in (("an item that does not exist", ["--card", "T9", "--ref", "A-
                    ("a ref with a space", ["--card", "T1", "--ref", "A 1"]),
                    ("a ref with 61 characters", ["--card", "T1", "--ref", "a" * 61]),
                    ("a ref with a line break", ["--card", "T1", "--ref", "A-1\n"]),
+                   ("a ref that starts as an option", ["--card", "T1", "--ref=-rf"]),
                    ("no ref for a card never recorded", ["--card", "T1"])):
     check(f"refused: {name}", run("board", *args, "--stage", "doing").returncode != 0)
 check("recorded", run("board", "--card", "T1", "--stage", "doing", "--ref", "A-1").returncode == 0)
@@ -206,6 +207,27 @@ for version in ("1.2.0", None):
     run("start", "--slug", "depois", "--archive")
     check("a closed archived one is not listed", names(board()) == [], board())
 
+# a sync in flight while the delivery is archived
+fresh()
+for slug in ("a", "b"):
+    run("start", "--slug", slug, "--archive")
+    run("claim", "--task", "T1")
+    if slug == "a":
+        listed = board()["items"][0]
+out = run("board", "--card", listed["marker"], "--stage", "doing", "--ref", "K-1")
+check("a record by marker, made after the archive, lands in the delivery it was listed for", out.returncode == 0
+      and lines(archived("a"))[-1].get("ref") == "K-1" and [(i["item"], i["ledger"]) for i in board()["items"]]
+      == [("delivery", os.path.abspath(MAIN))], out.stderr + str(board()))
+check("a marker of no delivery is refused", run("board", "--card", "foreman:x/y/z#T1", "--stage", "gone").returncode != 0)
+fresh()
+run("start", "--slug", "a")
+run("start", "--slug", "b", "--next")
+run("plan", "--path", "docs/plano.md", ledger=prepared)
+listed = board()["items"][0]
+run("start", "--slug", "b", "--archive")
+check("and one listed in a preparation, after its promotion", run("board", "--card", listed["marker"], "--stage", "planned",
+      "--ref", "K-2").returncode == 0 and names(board()) == [], board())
+
 # a deferred item carried on
 fresh()
 run("start", "--slug", "a")
@@ -259,6 +281,10 @@ check("status: unanswered, named once", plain["board"] == {"state": "unanswered"
     {"file": "CLAUDE.md", "line": None}], "due": 0, "last_failure": None}
     and len(re.findall(r"^board:", run("status").stdout, re.M)) == 1, plain["board"])
 put("CLAUDE.md", SECTION)
+put("CLAUDE.local.md", "# Local\n")
+shown = re.findall(r"^board:.*$", run("status").stdout, re.M)[0]
+check("a new machine is asked only for its own lines", "has a task board" not in shown and "Servidor" in shown, shown)
+put("CLAUDE.local.md", LOCAL)
 got = status()
 check("status: the count of the current delivery", got["board"]["state"] == "on" and got["board"]["due"] == 3, got["board"])
 check("status: one line", re.findall(r"^board:.*$", run("status").stdout, re.M) != []

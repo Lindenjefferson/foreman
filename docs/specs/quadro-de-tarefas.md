@@ -76,14 +76,14 @@ O `kickoff` pergunta e preenche. Num projeto que ainda não respondeu, o `manage
 ### O ledger
 
 - `board`: lista o que falta, por ledger, com o item, o marcador, a etapa, o tipo, o texto e o card, se houver.
-- `board --card <item> --stage <etapa> --ref <id>`: registra um card. Aceita `backlog`, `planned`, `doing`, `done` e `gone` (apagado no quadro, não é recriado). É recusado quando o item não existe naquele ledger, e o `--ledger` é obrigatório quando o item existe em mais de um ledger da lista.
+- `board --card <marcador ou item> --stage <etapa> --ref <id>`: registra um card. Pelo marcador, acha a entrega mesmo que ela tenha sido arquivada no meio da sincronização. Aceita `backlog`, `planned`, `doing`, `done` e `gone` (apagado no quadro, não é recriado). É recusado quando o item não existe naquele ledger, e o `--ledger` é obrigatório quando o item existe em mais de um ledger da lista.
 - `board --begin` e `board --end`: abrem e encerram uma sincronização. O primeiro dá um token, e só com ele se encerra. A marca fica num arquivo ao lado dos ledgers, vale para o projeto inteiro e atravessa o arquivamento. Com uma aberta, outra é recusada; depois de 15 minutos a marca vence, para o caso de um agente perdido.
 - `board --failed <motivo>`: encerra com falha, com um motivo de uma lista fixa.
 - `board --drop`: deixa de acompanhar uma entrega arquivada que não vai ser publicada.
 
 O `board` cobre a entrega atual, as preparações e as arquivadas que têm o identificador e ainda não fecharam: fechada é a que não deve mais nada, mesmo publicada, ou a que saiu com `--drop`. Uma entrega anterior à configuração não entra. O `status` olha só a entrega atual, para continuar rápido, e mostra uma linha com a contagem e a última falha. Nada disso entra em `pending`, em `steps` ou no gate.
 
-`--ref` aceita de 1 a 60 caracteres de `[A-Za-z0-9._#/-]`. Nada que o agente devolve é colado num comando sem essa conferência.
+`--ref` aceita de 1 a 60 caracteres de `[A-Za-z0-9._#/-]`, começando por letra, número ou `#`. Nada que o agente devolve é colado num comando sem essa conferência.
 
 ### A sincronização
 
@@ -117,7 +117,7 @@ Nada sai da máquina enquanto o dono está fora (`references/autonomous.md`), e 
 - **Sobre o que:** só cards do espaço configurado que levam o marcador.
 - **Duas ao mesmo tempo:** `--begin` recusa a segunda até o `--end`. O que o dono moveu à mão tem prioridade.
 - **Repetir depois de uma queda:** a busca pelo marcador acha o card que não chegou a ser registrado.
-- **Arquivar no meio:** o registro leva o `--ledger` da entrega de onde o item veio.
+- **Arquivar no meio:** o registro é feito pelo marcador, que é único e acha a entrega de onde o item veio.
 - **Valores derivados:** o título é cortado em 120 caracteres.
 - **O passado:** entregas anteriores à configuração não são tocadas.
 - **Trocar de ferramenta ou de espaço no meio:** os cards antigos falham, e o fechamento os nomeia.
@@ -130,9 +130,8 @@ Com um card de teste no Jira e um plugin descartável:
 - um agente em segundo plano usa o conector, e no modo auto criar e mover passaram sem pergunta nem negação;
 - a busca pelo marcador achou o card logo depois de criado, e a linha voltou idêntica;
 - os nomes das transições são os das colunas, e todas aparecem a partir de qualquer uma;
-- com `tools: ToolSearch, mcp__<servidor>`, o agente usa só aquele conector. Com `mcp__*` fica sem ferramenta nenhuma, e com `disallowedTools` ainda alcança os outros conectores.
-
-Falta provar, na primeira tarefa do plano, que a busca com vários marcadores funciona e que o salto direto de Backlog a Feito é aceito. Se não, o agente faz uma busca por item ou move etapa por etapa, só com custo maior.
+- com `tools: ToolSearch, mcp__<servidor>`, o agente usa só aquele conector. Com `mcp__*` fica sem ferramenta nenhuma, e com `disallowedTools` ainda alcança os outros conectores;
+- a busca com vários marcadores devolve só os cards certos, e o salto direto de Backlog a Feito é aceito. Numa ferramenta que não aceite, o agente busca item por item ou move etapa por etapa, com custo maior.
 
 ## Decisões do dono
 
