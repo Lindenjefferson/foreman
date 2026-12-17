@@ -211,4 +211,5 @@ Duas entregas de mentira no Jira, do plano ao merge com tag.
 
 ## Errata
 
+- O `--ref` aceito começa por letra, dígito ou `#`: o padrão escrito na Tarefa 2 deixava passar um que começa por `-`.
 - O registro é feito pelo marcador (`board --card '<marcador>'`), e não por `--ledger` e item: um `start --archive` no meio da sincronização trocava o conteúdo do caminho listado. Achado da revisão final.

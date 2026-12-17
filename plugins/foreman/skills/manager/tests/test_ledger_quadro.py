@@ -275,6 +275,17 @@ check("moved to a delivery named in prose: the carried item keeps its marker and
 run("resolve", "--id", "D1", "--decision", "moved to c: depois")
 check("and moving it on asks for no second card", names(board()) == [], board())
 fresh()
+for slug, target, card in (("z", "some day", "Z-1"), ("a", "b: y", "A-1")):
+    run("start", "--slug", slug, "--archive")
+    run("defer", "--text", "igual", "--recommend", "x")
+    run("resolve", "--id", "D1", "--decision", f"moved to {target}")
+    mark = board()["items"][0]["marker"] if slug == "z" else [i for i in board()["items"] if "/a/" in i["marker"]][0]["marker"]
+    run("board", "--card", mark, "--stage", "backlog", "--ref", card)
+moved_report("igual", "b")
+run("start", "--slug", "b", "--archive")
+check("a delivery named by slug wins over the same text moved in prose", lines()[-1].get("ref") == "A-1"
+      and lines()[-1].get("marker") == mark, lines()[-1])
+fresh()
 for slug in ("a", "b"):
     run("start", "--slug", slug, "--archive")
     run("defer", "--text", "igual", "--recommend", "x")

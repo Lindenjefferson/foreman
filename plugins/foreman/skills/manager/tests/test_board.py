@@ -106,6 +106,12 @@ check("the task's card: goal, criteria of that task only, origin", got[1]["title
       and "AC-T1-1: entra" in got[1]["text"] and "AC-T1-2: sai" in got[1]["text"] and "AC-T10-1" not in got[1]["text"]
       and "Origem: docs/plans/login.md, T1" in got[1]["text"], got[1])
 check("a long title without a space is cut at 120", len(got[2]["title"]) == 120, got[2]["title"])
+check("a long word near the start does not leave a title of one word", len(board.cut("Corrigir " + "x" * 200)) == 120)
+check("a marker never closes the quotes of the command it goes in", board.marker("p'1", "it's; echo x", "a1b2c3", "T1")
+      == "foreman:p-1/it-s-echo-x/a1b2c3#T1", board.marker("p'1", "it's; echo x", "a1b2c3", "T1"))
+for name, none in (("N/A Tracker", False), ("n/atlas", False), ("None Board", False), ("n/a", True), ("none", True),
+                   ("nenhum", True), ("não tem quadro", True)):
+    check(f"a tool called {name}: no board is {none}", board.no_board(name) == none)
 words = board.cut("palavra " * 30)
 check("a long title ends at a whole word, with no mark that invites completing it",
       words == " ".join(["palavra"] * 15), words)

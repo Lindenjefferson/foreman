@@ -2884,15 +2884,16 @@ def board_record(args, ledgers, types):
 
 def board_origin(ledgers, text):
     """What a deferred item moved here brings from the ledgers read before the archive: whether it is a bug and, with
-    a single origin, its marker and the card recorded for it. Its decision names the delivery by slug or in prose, as
-    carried reads it."""
+    a single origin, its marker and the card recorded for it. One whose decision names the delivery by slug comes
+    before one that says it in prose."""
+    origins = [(path, entries, late) for path, entries in ledgers for late in deferred(entries)
+               if MOVED_HERE.sub("", late["text"]) == text and (late["decision"] or "").lower().startswith("moved to ")]
+    origins = [origin for origin in origins if MOVED_TO.match(origin[2]["decision"])] or origins
     markers, bug, card = set(), False, None
-    for path, entries in ledgers:
-        for late in deferred(entries):
-            if MOVED_HERE.sub("", late["text"]) == text and (late["decision"] or "").lower().startswith("moved to "):
-                markers.add(board_marker(entries, path, late["id"]))
-                bug = bug or bool(late.get("bug"))
-                card = board_records(entries).get(board_marker(entries, path, late["id"])) or card
+    for path, entries, late in origins:
+        markers.add(board_marker(entries, path, late["id"]))
+        bug = bug or bool(late.get("bug"))
+        card = board_records(entries).get(board_marker(entries, path, late["id"])) or card
     one = markers.pop() if len(markers) == 1 else None
     return {**({"bug": True} if bug else {}), **({"marker": one} if one else {})}, card if one else None
 

@@ -25,7 +25,7 @@ COLUMNS = {"backlog": "backlog", "planejado": "planned", "fazendo": "doing", "fe
 TYPES = {"epico": "epic", "historia": "story", "tarefa": "task", "bug": "bug"}
 SHARED = (("Ferramenta", "tool"), ("Chave do espaço", "space"), ("Colunas", "columns"), ("Tipos", "types"))
 LOCAL = (("Site", "site"), ("Servidor", "server"), ("Padrão de cards", "standard"))
-NO_BOARD = re.compile(r"(?:ainda )?(?:nao|nenhuma?|sem|none)\b|n/a")
+NO_BOARD = re.compile(r"(?:ainda )?(?:nao|nenhuma?|sem)\b|(?:none|n/a)\W*$")
 NO_BOARD_PROSE = re.compile(r"(?:[-*] )?(?:(?:o|este) projeto )?(?:ainda )?(?:nao (?:tem|temos|ha|usa|usamos)|sem) "
                             r"(?:um )?quadro(?: de tarefas)?\W*")
 QUOTES = " `\"'“”‘’"
@@ -36,6 +36,10 @@ SCANNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 
 def plain(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c)).strip()
+
+
+def no_board(text):
+    return bool(NO_BOARD.match(plain(text)))
 
 
 def section(path):
@@ -84,7 +88,7 @@ def config(root):
     if rows is None:
         return {"state": "unanswered", "unfilled": [{"file": "CLAUDE.md", "line": None}], **values}
     given = answers(rows)
-    if NO_BOARD.match(plain(given.get("ferramenta", ""))) or (
+    if no_board(given.get("ferramenta", "")) or (
             not given.get("ferramenta") and any(NO_BOARD_PROSE.fullmatch(plain(row)) for row in rows)):
         return {"state": "none", "unfilled": [], **values}
     values.update({key: given.get(plain(label)) for label, key in SHARED})
@@ -96,12 +100,14 @@ def config(root):
         if values["server"] and not SERVER.fullmatch(values["server"]):
             values["server"] = None
         unfilled = [{"file": "CLAUDE.local.md", "line": label} for label, key in LOCAL if not values[key]]
-        if values["standard"] and NO_BOARD.match(plain(values["standard"])):
+        if values["standard"] and no_board(values["standard"]):
             values["standard"] = None
     return {"state": "unanswered" if unfilled else "on", "unfilled": unfilled, **values}
 
 
 def marker(project, slug, board_id, item):
+    """It goes in single quotes into a command: the names keep only what cannot close them."""
+    project, slug = (re.sub(r"[^\w.-]+", "-", name) for name in (project, slug))
     return f"foreman:{project}/{slug}/{board_id}#{item}"
 
 
@@ -109,7 +115,8 @@ def cut(text):
     """At most TITLE characters, ending at a whole word and with no ellipsis: the board's agent completed a title that
     ended in one with the whole text, which the tool refused."""
     text = " ".join(text.split())
-    return text if len(text) <= TITLE else text[:TITLE + 1].rpartition(" ")[0] or text[:TITLE]
+    words = text[:TITLE + 1].rpartition(" ")[0]
+    return text if len(text) <= TITLE else words if len(words) > TITLE // 2 else text[:TITLE]
 
 
 def wanted(view, types):
@@ -128,7 +135,7 @@ def wanted(view, types):
     else:
         text = view["plan_text"]
         moving = {name for name, tasks in view["cycles"].items() if started & set(tasks)}
-        if not NO_BOARD.match(plain(types["epic"])):
+        if not no_board(types["epic"]):
             title = re.search(r"^#[ \t]+(.+)$", text, re.MULTILINE)
             named = re.search(r"^[ \t>*_-]*vers(?:ão|ao|ion)[*_]*:[*_` \t]*v?(\d+\.\d+\.\d+)", text,
                               re.MULTILINE | re.IGNORECASE)
