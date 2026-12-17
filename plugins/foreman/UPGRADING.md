@@ -4,6 +4,13 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.28.1 — a versão da aprovação permanente e a linha de interface sem comando
+
+- **`approve --until` aceitava uma versão inválida** (defeito, achado pela revisão da 1.28.0): `approve --until abc` gravava "standing approval up to vabc", e `2` ou `1.30` também passavam; com uma dessas, o `bash-guard.py` liberava no modo autônomo a publicação de uma entrega com o gate READY que o dono não tinha aprovado. O `ledger.py` definia `version_key` duas vezes, e a do `history` escondia a que confere o `x.y.z`. Agora as duas têm nomes diferentes, uma aprovação gravada sem `x.y.z` não aprova nada, uma versão absurda não derruba mais o guard (que, derrubado, deixava passar), e o teste de integridade recusa um script que defina a mesma função duas vezes. Número: aprovações permanentes sem `x.y.z` aceitas (meta 0).
+- **"não se aplica" em "Verificação de interface" pedia um `qa --interface`** (defeito, visto na prova da 1.28.0): o `status` contava qualquer texto da linha como comando, e o gate só conta o que vem entre crases. Agora o `status` também só conta o que vem entre crases. Número: `qa --interface` pedidos por projeto sem comando de interface (meta 0).
+
+**Ao atualizar:** um comando de "Verificação de interface" escrito sem crases deixa de ser exigido também pelo `status`, como já era no gate: pôr as crases. Um projeto que voltou a linha ao texto do molde para escapar do pedido pode escrever que não se aplica. Uma aprovação permanente gravada sem `x.y.z` precisa ser dada de novo.
+
 ## 1.28.0 — o quadro de tarefas do projeto
 
 - **O foreman mantém os cards da entrega no quadro do projeto** (melhoria, decisão do dono, abordagem A do desenho `docs/specs/quadro-de-tarefas.md` do repositório): os cards eram criados e movidos à mão. Agora o `ledger.py board` calcula o que o quadro deveria mostrar e lista o que falta, e um agente em segundo plano, gerado em cada projeto só com as ferramentas do conector, cria e move os cards:

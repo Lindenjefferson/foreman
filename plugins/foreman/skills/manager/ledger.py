@@ -819,9 +819,9 @@ def comandos_value(ledger, line):
 
 
 def interface_line(ledger):
-    """True when the project's CLAUDE.md, at the ledger's root, gives a Verificação de interface command."""
-    value = comandos_value(ledger, INTERFACE_LINE)
-    return bool(value) and not value.startswith("_(")
+    """True when the project's CLAUDE.md, at the ledger's root, gives a Verificação de interface command, in
+    backticks right after the label, as the gate reads it."""
+    return bool(re.match(r"`\s*[^`\s][^`]*`", comandos_value(ledger, INTERFACE_LINE)))
 
 
 def interface_at_end(ledger):
@@ -2462,7 +2462,7 @@ def standing(ledger):
 
 
 def version_key(text):
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(text or "").strip())
+    match = re.fullmatch(r"v?([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})", str(text or "").strip())
     return tuple(int(part) for part in match.groups()) if match else None
 
 
@@ -2475,7 +2475,7 @@ def approve(args):
         return
     if not version_key(args.until) or not args.conditions:
         sys.exit("approve needs --until <x.y.z>, the last version it covers, and --conditions, the user's text")
-    data = {"until": args.until.lstrip("v"), "conditions": args.conditions,
+    data = {"until": ".".join(map(str, version_key(args.until))), "conditions": args.conditions,
             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
@@ -3032,7 +3032,7 @@ def advice(item):
     return f" (recommend: {item['recommend']})" if item.get("recommend") else ""
 
 
-def version_key(version):
+def plugin_key(version):
     return (0,) if version == "unknown" else (1, *(int(part) if part.isdigit() else 0 for part in version.split(".")))
 
 
@@ -3063,7 +3063,7 @@ def history(args):
             continue
         stamped = [str(entry["plugin"]) for entry in entries if entry.get("plugin")]
         row = {"file": os.path.abspath(path), "slug": entries[0].get("slug"),
-               "plugin": stamped[-1] if stamped else "unknown", "plugins": sorted(set(stamped), key=version_key),
+               "plugin": stamped[-1] if stamped else "unknown", "plugins": sorted(set(stamped), key=plugin_key),
                "cycles": ran, "fix_rounds": sum(cycle["fix_rounds"] for cycle in numbers["cycles"]),
                "findings": numbers["origins"], "seconds": numbers["time"]["agents"],
                "tokens": sum(numbers["tokens"]["agents"].values()),
@@ -3082,7 +3082,7 @@ def history(args):
                 group[key][name] = group[key].get(name, 0) + value
     NEEDS_INTERFACE, INTERFACE_AT_END = kept
     versions = {}
-    for version in sorted(groups, key=version_key):
+    for version in sorted(groups, key=plugin_key):
         group, per = groups[version], max(groups[version]["cycles"], 1)
         versions[version] = {"deliveries": group["deliveries"], "cycles": group["cycles"],
                              "fix_rounds_per_cycle": round(group["fix_rounds"] / per, 2),

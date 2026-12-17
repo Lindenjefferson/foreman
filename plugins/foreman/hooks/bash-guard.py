@@ -524,7 +524,8 @@ def gated(cwd, ref, state):
     added = reports and git_out(cwd, "log", "-1", "--format=%H", commit, "--", reports[-1])
     match = added and re.search(r"\b[0-9a-f]{7,40}\.\.([0-9a-f]{7,40})\b.*?\bv(\d+\.\d+\.\d+)\b",
                                 git_out(cwd, "show", f"{added}:{reports[-1]}"))
-    if not match or (ledger.version_key(match.group(2)) or ()) > ledger.version_key(approval["until"]):
+    version = match and ledger.version_key(match.group(2))
+    if not version or version > ledger.version_key(approval["until"]):
         return False
     head = git_out(cwd, "rev-parse", "--verify", "--quiet", match.group(1) + "^{commit}")
     if not head or subprocess.run(["git", "diff", "--quiet", added, commit], cwd=cwd, capture_output=True).returncode:
