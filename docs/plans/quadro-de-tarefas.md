@@ -199,6 +199,16 @@ O FOREMAN-45 foi apagado antes do teste, que usou um card novo, o FOREMAN-46, ta
 - Não houve pedido de permissão nem negação.
 - Custo: 94.962 tokens em 9 chamadas, 29 s.
 
+## Achados da Tarefa 6
+
+Duas entregas de mentira no Jira, do plano ao merge com tag.
+
+- Passaram: Planejado no plano aprovado, Fazendo no primeiro `claim`, Backlog no adiado, Feito no merge, e a volta do modo autônomo, que criou de uma vez os cards atrasados.
+- Não foi testado num quadro de verdade: o conector desligado no meio e religado. Sem o conector, os comandos registram a falha e a entrega segue.
+- Custo: de 40 a 51 mil tokens por sincronização.
+- Corrigido: o adiado com a entrega seguinte escrita em prosa ("moved to a próxima entrega: ...") perdia o card, e o item ganhava um segundo.
+- Corrigido: o agente completava o título que terminava em reticências com o texto inteiro, e o Jira o recusou.
+
 ## Errata
 
 - O registro é feito pelo marcador (`board --card '<marcador>'`), e não por `--ledger` e item: um `start --archive` no meio da sincronização trocava o conteúdo do caminho listado. Achado da revisão final.

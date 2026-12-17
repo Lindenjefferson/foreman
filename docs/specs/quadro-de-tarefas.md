@@ -118,7 +118,7 @@ Nada sai da máquina enquanto o dono está fora (`references/autonomous.md`), e 
 - **Duas ao mesmo tempo:** `--begin` recusa a segunda até o `--end`. O que o dono moveu à mão tem prioridade.
 - **Repetir depois de uma queda:** a busca pelo marcador acha o card que não chegou a ser registrado.
 - **Arquivar no meio:** o registro é feito pelo marcador, que é único e acha a entrega de onde o item veio.
-- **Valores derivados:** o título é cortado em 120 caracteres.
+- **Valores derivados:** o título é cortado em 120 caracteres, numa palavra inteira e sem reticências.
 - **O passado:** entregas anteriores à configuração não são tocadas.
 - **Trocar de ferramenta ou de espaço no meio:** os cards antigos falham, e o fechamento os nomeia.
 

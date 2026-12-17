@@ -262,6 +262,19 @@ run("board", "--card", "D1", "--stage", "gone")
 check("the last to start holds it, though prepared before the other", lines()[-1].get("stage") == "gone"
       and names(board()) == [], lines()[-1])
 fresh()
+run("start", "--slug", "a")
+run("defer", "--text", "achado dois", "--recommend", "x")
+run("resolve", "--id", "D1", "--decision", "moved to a próxima entrega (b): depois")
+mark = board()["items"][0]["marker"]
+run("board", "--card", "D1", "--stage", "backlog", "--ref", "A-2")
+moved_report("achado dois", "a próxima entrega (b)")
+run("start", "--slug", "b", "--archive")
+carried = [entry for entry in lines() if entry["type"] == "defer"][0]
+check("moved to a delivery named in prose: the carried item keeps its marker and card", carried.get("marker") == mark
+      and lines()[-1].get("ref") == "A-2" and lines()[-1].get("marker") == mark, lines())
+run("resolve", "--id", "D1", "--decision", "moved to c: depois")
+check("and moving it on asks for no second card", names(board()) == [], board())
+fresh()
 for slug in ("a", "b"):
     run("start", "--slug", slug, "--archive")
     run("defer", "--text", "igual", "--recommend", "x")

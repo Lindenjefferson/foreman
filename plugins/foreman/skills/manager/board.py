@@ -106,8 +106,10 @@ def marker(project, slug, board_id, item):
 
 
 def cut(text):
+    """At most TITLE characters, ending at a whole word and with no ellipsis: the board's agent completed a title that
+    ended in one with the whole text, which the tool refused."""
     text = " ".join(text.split())
-    return text if len(text) <= TITLE else text[:TITLE - 1] + "…"
+    return text if len(text) <= TITLE else text[:TITLE + 1].rpartition(" ")[0] or text[:TITLE]
 
 
 def wanted(view, types):

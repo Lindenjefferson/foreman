@@ -105,7 +105,10 @@ check("each item has its marker", got[1]["marker"] == "foreman:app/login/a1b2c3#
 check("the task's card: goal, criteria of that task only, origin", got[1]["title"] == "entrar"
       and "AC-T1-1: entra" in got[1]["text"] and "AC-T1-2: sai" in got[1]["text"] and "AC-T10-1" not in got[1]["text"]
       and "Origem: docs/plans/login.md, T1" in got[1]["text"], got[1])
-check("a long goal is cut at 120", len(got[2]["title"]) == 120, got[2]["title"])
+check("a long title without a space is cut at 120", len(got[2]["title"]) == 120, got[2]["title"])
+words = board.cut("palavra " * 30)
+check("a long title ends at a whole word, with no mark that invites completing it",
+      words == " ".join(["palavra"] * 15), words)
 check("no Goal: the id is the title", got[3]["title"] == "T3", got[3])
 check("the epic's title and undecided version", got[0]["title"] == "Login novo"
       and "Versão: a definir" in got[0]["text"], got[0])
