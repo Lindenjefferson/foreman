@@ -1,4 +1,4 @@
-import importlib.util, json, os, re, sys
+import ast, importlib.util, json, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 spec = importlib.util.spec_from_file_location("scan", os.path.join(ROOT, "hooks", "pre-commit-secret-scan.py"))
@@ -34,6 +34,15 @@ for path in files(".md", ".py", ".json", ".jsonl", ".gitignore", ".txt", ".js", 
             if not (found.group() == chr(0xFEFF) and number == 1 and found.start() == 0):
                 hidden.append(f"{os.path.relpath(path, ROOT)}:{number}")
 check("no invisible or direction-control character in any file of the plugin", not hidden, hidden)
+
+twice = []
+for path in files(".py"):
+    if os.sep + "tests" + os.sep in path:
+        continue
+    names = [node.name for node in ast.parse(open(path, encoding="utf-8").read()).body
+             if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+    twice += [f"{os.path.relpath(path, ROOT)}: {name}" for name in sorted(set(names)) if names.count(name) > 1]
+check("no script defines a function twice (the second silently replaces the first)", not twice, twice)
 
 agents = sorted(p for p in files(".md") if os.sep + "agents" + os.sep in p)
 check("the plugin has its agents", len(agents) >= 4, agents)

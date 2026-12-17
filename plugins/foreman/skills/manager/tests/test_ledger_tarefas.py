@@ -646,6 +646,19 @@ add("reviewer", "PASS", ledger=IFACE)
 add("qa", "PASS", ledger=IFACE)
 check("with the interface line still a placeholder, cycle 1 closes on a qa PASS",
       status(IFACE)["ready_for_gate"] is True, status(IFACE)["pending"])
+for text in ("não se aplica: sem tela", "nenhuma", "não há; o `npm test` cobre tudo", "` `"):
+    iface_line(text)
+    add("dev", "DONE", "T1", ledger=IFACE)
+    add("reviewer", "PASS", ledger=IFACE)
+    add("qa", "PASS", ledger=IFACE)
+    check(f"an interface line with no command asks for no interface qa, as in the gate ({text})",
+          status(IFACE)["ready_for_gate"] is True, status(IFACE)["pending"])
+    os.remove(IFACE)
+    iface_line("_(comando)_")
+    run("start", "--slug", "iface", ledger=IFACE, cwd=iface)
+    add("dev", "DONE", "T1", ledger=IFACE)
+    add("reviewer", "PASS", ledger=IFACE)
+    add("qa", "PASS", ledger=IFACE)
 iface_line("`npx maestro test e2e/`")
 state = status(IFACE)
 check("a line that appears once cycle 1 closed does not reopen it", state["cycle"] == 1
@@ -795,7 +808,15 @@ check("a delivery marked sensitive is not ready for the gate until its security 
       and {"step": "security", "reason": "writes money"} in state["steps"], (r.stderr, state["pending"], state["steps"]))
 run("mode", "autonomous", ledger=SENS)
 state = status(SENS)
+for until in ("abc", "2", "1.30", "1.2.x", "1.2.3-rc1"):
+    r = run("approve", "--until", until, "--conditions", "gate READY", ledger=SENS)
+    check(f"approve refuses a version that is not x.y.z ({until})", r.returncode != 0 and "--until <x.y.z>" in r.stderr
+          and status(SENS)["approval"] is None, r.stdout + r.stderr)
+with open(os.path.join(repo, os.path.dirname(SENS), "approval.json"), "w", encoding="utf-8") as handle:
+    json.dump({"until": "abc", "conditions": "x", "at": "2026-01-01T00:00:00+00:00"}, handle)
+check("one recorded with no valid version approves nothing", status(SENS)["approval"] is None, status(SENS)["approval"])
 run("approve", "--until", "9.9.9", "--conditions", "gate READY", ledger=SENS)
+check("a valid one is read back", (status(SENS)["approval"] or {}).get("until") == "9.9.9", status(SENS)["approval"])
 state = status(SENS)
 check("in autonomous mode the scan waits for the user even with a standing approval (its cost question is theirs)",
       {"step": "security", "reason": "writes money"} in state["steps"]
