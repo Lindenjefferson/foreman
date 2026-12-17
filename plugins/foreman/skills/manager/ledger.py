@@ -2462,7 +2462,7 @@ def standing(ledger):
 
 
 def version_key(text):
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(text or "").strip())
+    match = re.fullmatch(r"v?([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})", str(text or "").strip())
     return tuple(int(part) for part in match.groups()) if match else None
 
 
@@ -2475,7 +2475,7 @@ def approve(args):
         return
     if not version_key(args.until) or not args.conditions:
         sys.exit("approve needs --until <x.y.z>, the last version it covers, and --conditions, the user's text")
-    data = {"until": args.until.lstrip("v"), "conditions": args.conditions,
+    data = {"until": ".".join(map(str, version_key(args.until))), "conditions": args.conditions,
             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:

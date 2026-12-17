@@ -402,6 +402,14 @@ for command in PUBLISH:
     check(f"standing approval, the session in a subfolder of the repository: passes {command!r}",
           run(os.path.join(repo, "sub"), command)[1] is None, str(run(os.path.join(repo, "sub"), command)))
 check("standing approval: a push of every branch is still denied", reaches_main("git push --all"))
+approval_file = os.path.join(repo, ".superpowers", "approval.json")
+approved = open(approval_file, encoding="utf-8").read()
+for until in ("2", "1.30", "1.5.0-rc1", None, 2, "9" * 5000 + ".0.0"):
+    with open(approval_file, "w", encoding="utf-8") as handle:
+        json.dump({**json.loads(approved), "until": until}, handle)
+    check(f"a standing approval with no x.y.z approves nothing ({str(until)[:12]})", reaches_main("gh pr merge 3 --merge"))
+with open(approval_file, "w", encoding="utf-8") as handle:
+    handle.write(approved)
 commit_file("b.txt", "after the gate\n")
 check("standing approval: a commit after the READY report is denied", reaches_main("gh pr merge 3 --merge"))
 sh("git", "reset", "-q", "--hard", "HEAD~1")
