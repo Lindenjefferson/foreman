@@ -901,6 +901,23 @@ commit("CLAUDE.md", f"# p\n\n## Comandos\n\n{TESTS}- Versão (os arquivos que a 
 r = gate("--base", "main")
 check("Version PASSes on the first delivery, with no version at the base (dependency and kotlinVersion keys ignored)",
       re.search(r"Version:\s+PASS", r.stdout) and "v0.1.0" in r.stdout, r.stdout)
+ledger_cmd("start", "--slug", "v", "--base", "main")
+
+
+def last_gate():
+    with open(os.path.join(repo, ".superpowers", "ledger.jsonl"), encoding="utf-8") as handle:
+        return [entry for entry in map(json.loads, handle) if entry["type"] == "gate"][-1]
+
+
+gate()
+check("the gate records the delivery's version in the ledger", last_gate().get("version") == "0.1.0", last_gate())
+with open(os.path.join(repo, "CLAUDE.md"), encoding="utf-8") as handle:
+    claude = handle.read()
+write("CLAUDE.md", claude.split("- Versão")[0])
+gate()
+check("with no Versão line it records none", "version" not in last_gate(), last_gate())
+write("CLAUDE.md", claude)
+shutil.rmtree(os.path.join(repo, ".superpowers"))
 first = sh("git", "rev-parse", "HEAD").strip()
 commit("x.txt", "x\n", "feat: x")
 r = gate("--base", first)

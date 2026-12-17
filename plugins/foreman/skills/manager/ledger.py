@@ -37,12 +37,19 @@ Commands
   mode    autonomous [--until <HH:MM or ISO time>]|supervised  the user turned autonomous mode on, or is back
   approve --until <x.y.z> --conditions <text> | --revoke
                                                            the user's standing approval to publish, up to that version
-  defer   --text <text> --recommend <text>                    an item left for later; prints its id (D1, D2...)
+  defer   --text <text> --recommend <text> [--bug]            an item left for later; prints its id (D1, D2...)
   sensitive --reason <text>                                   the delivery touches a sensitive domain (step 0)
   resolve --id <id> --decision <text>                         the final decision on a deferred item
+  board   [--json]                                            the cards the project's task board is behind on
+  board   --card <item or marker> --stage backlog|planned|doing|done|gone [--ref <card>]
+                                                              one card done on the board (gone: deleted there)
+  board   --begin | --end <token> [--tokens N] | --failed <reason> --token <token>
+                                                              one sync of the board at a time: begin prints the token
+  board   --drop                                              with --ledger: stops following an archived delivery
   lesson  --text <rule> [--check <test or lint rule>]         a lesson, automated when --check names the check
   status  [--json] [--check] [--tick]                         the current cycle, what it still needs, and metrics
-  gate    --verdict READY|NOT_READY [--failed <check,...>]    a gate run's verdict (gate.py records it)
+  gate    --verdict READY|NOT_READY [--failed <check,...>] [--version <x.y.z>]
+                                                              a gate run's verdict (gate.py records it)
   history [--json] [<folder or ledger> ...]                   the metrics of the archived deliveries by plugin version
   capacity [--json] [--rotulo <label> ...] [--esperar]       free memory and disk, the parallel copies that fit, and
                                                               the machine's memory reservation of each labelled copy
@@ -82,6 +89,29 @@ paused or a claimed worktree has uncommitted work (commit it there as "wip: <tas
 for it, so the gate waits; the claims stay held, as each task continues from its wip commit. Every pause also shows in
 notes as "paused: <text>", in ledger order, after resume too. pause records the delivery head; while paused, status
 counts the commits on the delivery branch after it, none of them recorded, and note reminds to resume.
+
+The project's task board
+------------------------
+
+board.py says what the board should show; board lists what it is behind on (items), for this delivery, the ones in
+preparation and the archived ones that still owe a card, each with its ledger. The first start or board that sees the
+"Quadro de tarefas" section filled gives the ledger an id (a board entry), which its markers carry; a delivery archived
+before it has none and is never listed. An archived one leaves once nothing is owed even after publishing, or with
+--drop. Published is landed and, when the gate recorded a version, tagged v<version>. --card records a card,
+named by the marker board listed, which finds its delivery even when it was archived or promoted meanwhile, or by the
+item's id in one ledger; it is refused for an item no ledger has, for a --ref already tied to another marker, and, with
+no --ledger, for an id two deliveries have. A deferred item moved to the delivery start opens brings, from the ledgers
+beside it, its marker, its bug mark and its record, when a single origin has its text; from then on the delivery that
+began last answers for it, and a record made through the origin's ledger is written there. Until that delivery decides
+it, nobody lists it. orphans are the cards of a task out of the scope or of an item discarded, for the user to decide.
+--begin opens a sync for the whole project (board-sync.json, its time and a token), refused while another is open (it
+expires after 15 minutes, for an agent that was lost), while paused and in autonomous mode; --end and --failed close
+it, only with its token. A failure is one of a fixed list of reasons, never text an agent returned; the next sync that
+works clears it from status. start keeps in board_late the cards the earlier deliveries still owed (0 in autonomous
+mode, which syncs nothing), and history sums them by plugin version with the failed syncs and their tokens.
+A card whose text holds a secret, an owner term or a home path goes to held, with the reason and never the text.
+The board never enters pending, steps or the gate; status counts the current delivery only and writes nothing. Outside
+the main worktree its state is elsewhere: the session that integrates syncs.
 
 Full and interface qa runs
 --------------------------
@@ -505,6 +535,7 @@ import time
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board  # noqa: E402  what the project's task board should show
 import memoria  # noqa: E402  the machine's memory reservations, shared with hub.py
 
 VERDICTS = {
@@ -1089,7 +1120,8 @@ def preparation_only(args):
     if not preparing(entries):
         return
     review = getattr(args, "task", "") in ("spec", "plan")
-    if args.command in ("measure", "note", "defer", "resolve", "validate", "plan", "sensitive", "status") or (
+    if args.command in ("measure", "note", "defer", "resolve", "validate", "plan", "sensitive", "status",
+                        "board") or (
             args.command in ("waive", "extend") and review) or (
             args.command == "add" and (review and args.agent == "reviewer" or args.agent == "discovery")):
         return
@@ -1131,6 +1163,8 @@ def start(args):
             return
         write(target, {"type": "start", "slug": args.slug, "base": base, **named, "plan": args.plan, "next": True,
                        "interface": NEEDS_INTERFACE, **tree})
+        if board_config(target)["state"] == "on":
+            board_identify(target)
         print(f"preparing {args.slug} in {target}: pass --ledger {target} to its spec and plan rounds (add, measure, "
               f"note, defer); its code starts once this delivery reaches the gate, with start --slug {args.slug} "
               "--archive")
@@ -1139,6 +1173,11 @@ def start(args):
     if entries and not args.archive:
         sys.exit(f"{args.ledger} already has a delivery ({entries[0].get('slug')}); "
                  "run start --archive to move it to ledger-<slug>.jsonl and start fresh")
+    beside = board_ledgers(args.ledger)[0] if os.path.isdir(where) else []  # read before anything is written
+    shown = board_config(args.ledger)
+    late = {} if shown["state"] != "on" else {"board_late": 0 if autonomous(entries) else sum(
+        len(items) for path, _, items, _ in board_owed(beside, shown["types"])
+        if not os.path.basename(path).startswith("next-"))}
     if entries:
         target = archive_path(args.ledger, entries[0].get("slug"))
         os.replace(args.ledger, target)
@@ -1150,7 +1189,7 @@ def start(args):
         opening = {key: value for key, value in json.loads(lines[0]).items() if key not in ("next", "worktree")}
         opening.pop("base_ref", None)
         opening.pop("branch", None)
-        opening.update(base=base, **named, plan=args.plan or opening.get("plan"),
+        opening.update(base=base, **named, **late, plan=args.plan or opening.get("plan"),
                        promoted=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
         os.makedirs(os.path.dirname(os.path.abspath(args.ledger)), exist_ok=True)
         with open(args.ledger, "w", encoding="utf-8", newline="\n") as handle:
@@ -1158,9 +1197,11 @@ def start(args):
         os.remove(prepared)
         print(f"promoted {args.slug} from {prepared} at {base[:12]}, its preparation kept")
     else:
-        write(args.ledger, {"type": "start", "slug": args.slug, "base": base, **named, "plan": args.plan,
+        write(args.ledger, {"type": "start", "slug": args.slug, "base": base, **named, **late, "plan": args.plan,
                          "interface": NEEDS_INTERFACE})
         print(f"started {args.slug} at {base[:12]}")
+    if shown["state"] == "on":
+        board_identify(args.ledger)
     report, moved = carried(args.ledger)
     passed, offset, first = [], len(deferred(read(args.ledger))), {}
     for text, decision in moved:
@@ -1168,14 +1209,17 @@ def start(args):
     moved = list(first.items())
     for number, (bare, decision) in enumerate(moved, offset + 1):
         text = f"{bare} (moved here by {report})"
+        brought, card = board_origin(beside, bare)
         target = MOVED_TO.match(decision)
         if target and target.group(1).lower() != args.slug.lower():
-            write(args.ledger, {"type": "defer", "id": f"D{number}", "text": text, "recommend": decision})
+            write(args.ledger, {"type": "defer", "id": f"D{number}", "text": text, "recommend": decision, **brought})
             write(args.ledger, {"type": "resolve", "id": f"D{number}", "decision": decision})
             passed.append(f"- D{number} -> {target.group(1)}: {bare}")
         else:
             write(args.ledger, {"type": "defer", "id": f"D{number}", "text": text,
-                                "recommend": f"decide whether this delivery takes it: {decision}"})
+                                "recommend": f"decide whether this delivery takes it: {decision}", **brought})
+        if card:
+            write(args.ledger, {"type": "board", "marker": brought["marker"], **card, "item": f"D{number}"})
     if len(moved) > len(passed):
         print(f"carried {len(moved) - len(passed)} items moved to a later delivery from {report}: each needs a decision "
               "before the gate (resolve --id)")
@@ -1656,7 +1700,8 @@ def gate_run(args):
     if not read(args.ledger):
         sys.exit("no delivery started: run start first")
     failed = [name.strip() for name in (args.failed or "").split(",") if name.strip()]
-    write(args.ledger, {"type": "gate", "verdict": args.verdict, "failed": failed})
+    write(args.ledger, {"type": "gate", "verdict": args.verdict, "failed": failed,
+                        **({"version": args.version} if args.version else {})})
     print(f"gate {args.verdict}" + (f": {', '.join(failed)}" if failed else ""))
 
 
@@ -2497,7 +2542,8 @@ def deferred(entries):
     items = {}
     for entry in entries:
         if entry["type"] == "defer":
-            items[entry["id"]] = {"id": entry["id"], "text": entry["text"], "decision": None, **advice_of(entry)}
+            items[entry["id"]] = {"id": entry["id"], "text": entry["text"], "decision": None, **advice_of(entry),
+                                  **{key: entry[key] for key in ("bug", "marker") if entry.get(key)}}
         elif entry["type"] == "resolve" and entry["id"] in items:
             items[entry["id"]]["decision"] = entry["decision"]
     return list(items.values())
@@ -2515,7 +2561,8 @@ def defer(args):
     if not entries:
         sys.exit("no delivery started: run start first")
     item = f"D{len(deferred(entries)) + 1}"
-    write(args.ledger, {"type": "defer", "id": item, "text": args.text, "recommend": args.recommend})
+    write(args.ledger, {"type": "defer", "id": item, "text": args.text, "recommend": args.recommend,
+                        **({"bug": True} if args.bug else {})})
     print(f"deferred {item}: needs a final decision before the gate (resolve --id {item})")
 
 
@@ -2527,6 +2574,328 @@ def resolve(args):
         sys.exit(f"no deferred item {args.id}")
     write(args.ledger, {"type": "resolve", "id": args.id, "decision": args.decision})
     print(f"{args.id} resolved")
+
+
+BOARD_SYNC_MINUTES = 15
+BOARD_FAILURES = ("connector", "login", "permission", "rate-limit", "column", "duplicate", "moved-back", "other")
+BOARD_REF = re.compile(r"[A-Za-z0-9#][A-Za-z0-9._#/-]{0,59}")
+
+
+def tolerant(path):
+    """The entries of a ledger beside this one, or None when it is corrupt: one bad archive never stops a command."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            entries = folded([json.loads(line) for line in handle if line.strip()])
+        return entries if entries[0]["type"] == "start" else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
+
+
+def board_config(ledger):
+    """board.config of the project, or elsewhere in a worktree that is not the main one: the session that integrates
+    syncs."""
+    root = project_root(ledger)
+    found = board.config(root)
+    if found["state"] != "none" and memoria.key(root) != memoria_key(ledger):
+        found.update(state="elsewhere", unfilled=[])
+    return found
+
+
+def board_id(entries):
+    return next((entry["id"] for entry in entries if entry["type"] == "board" and entry.get("id")), None)
+
+
+def board_identify(ledger):
+    if not board_id(read(ledger)):
+        write(ledger, {"type": "board", "id": os.urandom(3).hex()})
+
+
+def board_marker(entries, ledger, item):
+    """The marker of an item of this ledger: the one a deferred item brought from its origin, else its own."""
+    brought = next((late.get("marker") for late in deferred(entries) if late["id"] == item), None)
+    return brought or board.marker(os.path.basename(project_root(ledger)), entries[0].get("slug"), board_id(entries), item)
+
+
+def board_records(entries):
+    """{marker: {item, ref, stage}}, the latest record of each card."""
+    return {entry["marker"]: {key: entry.get(key) for key in ("item", "ref", "stage")}
+            for entry in entries if entry["type"] == "board" and entry.get("marker")}
+
+
+def view_of(entries, ledger, published=False):
+    """The delivery as board.wanted reads it."""
+    plans = [index for index, entry in enumerate(entries) if entry["type"] == "plan"]
+    given = entries[0].get("plan") if not preparing(entries) else None
+    begun = [(index, entry["task"]) for index, entry in enumerate(entries) if entry.get("task") and (
+        entry["type"] == "claim" or entry["type"] == "run" and entry["agent"] == "dev")]
+    cycles_, text = plan_cycles(entries), plan_text(entries, ledger)
+    path, root = entries[plans[-1]]["plan"] if plans else given, project_root(ledger)
+    if path and os.path.isabs(path) and memoria.key(path).startswith(memoria.key(root) + os.sep):
+        path = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
+    versions = [entry.get("version") for entry in entries if entry["type"] == "gate" and entry["verdict"] == "READY"]
+    return {"slug": entries[0].get("slug"), "project": os.path.basename(root),
+            "board_id": board_id(entries), "branch": entries[0].get("branch"),
+            "plan": path, "plan_text": text,
+            "goals": {task: plan_field(text, task, "Goal") for tasks in cycles_.values() for task in tasks},
+            "approved": bool(plans or given), "cycles": cycles_, "started": [task for _, task in begun],
+            "claimed_before_plan": bool(plans and not given and begun and begun[0][0] < plans[0]),
+            "deferred": [{"bug": False, "marker": None, **late} for late in deferred(entries)],
+            "sensitive": any(entry["type"] == "sensitive" for entry in entries), "published": published,
+            "version": versions[-1] if versions else None}
+
+
+def board_published(entries, ledger):
+    """In the base branch and, when the gate recorded a version, tagged with it."""
+    version = view_of(entries, ledger)["version"]
+    return bool(landed(entries, ledger)) and (not version or git_ok(
+        os.path.dirname(os.path.abspath(ledger)), "rev-parse", "--verify", "--quiet", f"refs/tags/v{version}") is not None)
+
+
+def board_ledgers(ledger):
+    """The ledgers of the project that have a board id, the one that started last at the end, and the corrupt ones."""
+    folder, found, unreadable = os.path.dirname(os.path.abspath(ledger)), [], []
+    names = {name for name in os.listdir(folder) if name.startswith(("ledger-", "next-")) and name.endswith(".jsonl")}
+    for path in sorted({os.path.join(folder, name) for name in names | {"ledger.jsonl"}} | {os.path.abspath(ledger)}):
+        if not os.path.exists(path) or not os.path.getsize(path):
+            continue
+        entries = tolerant(path)
+        if entries is None:
+            unreadable.append(path)
+        elif board_id(entries):
+            began = str(entries[0].get("promoted") or entries[0].get("at") or "")
+            found.append(((began, not os.path.basename(path).startswith("ledger-"), os.stat(path).st_mtime_ns),
+                          path, entries))
+    return [(path, entries) for _, path, entries in sorted(found, key=lambda row: row[0])], unreadable
+
+
+def board_holders(ledgers):
+    """{marker: the ledger that answers for it}: a deferred item carried on belongs to the delivery that began last."""
+    return {board_marker(entries, path, late["id"]): path for path, entries in ledgers for late in deferred(entries)}
+
+
+def board_open(ledgers, types):
+    """The ledgers the board still follows: not dropped, and owing something at least once published."""
+    holders = board_holders(ledgers)
+    for path, entries in ledgers:
+        if any(entry["type"] == "board" and entry.get("dropped") for entry in entries):
+            continue
+        view = view_of(entries, path)
+        view["deferred"] = [late for late in view["deferred"]
+                            if holders[board_marker(entries, path, late["id"])] == path]
+        records = board_records(entries)
+        possible = board.wanted({**view, "published": True}, types)
+        known = {item["marker"] for item in possible} | {
+            board_marker(entries, path, late["id"]) for late in view["deferred"] if not late["decision"]}
+        orphans = [{**card, "marker": marker, "ledger": path} for marker, card in records.items()
+                   if marker not in known and holders.get(marker, path) == path and card["stage"] not in ("gone", "done")]
+        if os.path.basename(path).startswith("ledger-") and not orphans and board.closed(view, types, records):
+            continue
+        yield path, entries, view, records, orphans
+
+
+def board_owed(ledgers, types):
+    """What each ledger the board follows owes it now: [(path, slug, due items, orphans)]."""
+    for path, entries, view, records, orphans in board_open(ledgers, types):
+        view["published"] = board_published(entries, path)
+        yield path, view["slug"], board.due(board.wanted(view, types), records), orphans
+
+
+def board_held(item, ledger, slug):
+    """Why the card's text may not leave; the delivery's slug aside, which the markers show anyway."""
+    text = re.sub(r"(?<![\w-])" + re.escape(slug) + r"(?![\w-])", "", f"{item['title']}\n{item['text']}")
+    return board.held(text, project_root(ledger))
+
+
+def board_failure(entries):
+    """The reason of the latest sync when it failed."""
+    synced = [entry for entry in entries if entry["type"] == "board" and ("failed" in entry or entry.get("synced"))]
+    return synced[-1].get("failed") if synced else None
+
+
+def board_sync(ledger):
+    """The sync open in this project ({"at", "token"}), or None: no mark, a corrupt one or an expired one."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(ledger)), "board-sync.json"), encoding="utf-8") as handle:
+            mark = json.load(handle)
+        age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(mark["at"])
+        return mark if age < datetime.timedelta(minutes=BOARD_SYNC_MINUTES) and mark["token"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def board_turn(args, entries):
+    """--begin, --end and --failed, one writer of the mark at a time."""
+    path = os.path.join(os.path.dirname(os.path.abspath(args.ledger)), "board-sync.json")
+    if args.begin and paused(entries):
+        sys.exit("the delivery is paused: the board syncs after resume")
+    if args.begin and autonomous(entries):
+        sys.exit("autonomous mode: nothing leaves the machine while the user is away; the board syncs in mode supervised")
+    if args.failed and not args.token:
+        sys.exit("--failed needs --token, the one --begin printed")
+    try:
+        with memoria.lock(os.path.join(os.path.dirname(path), "board-sync.lock")):
+            mark = board_sync(args.ledger)
+            if args.begin:
+                if mark:
+                    sys.exit(f"a sync is open since {mark['at']}: wait for its agent (it expires after "
+                             f"{BOARD_SYNC_MINUTES} minutes)")
+                token = os.urandom(6).hex()
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                               "token": token}, handle)
+                print(token)
+                return
+            if not mark or mark["token"] != (args.end or args.token):
+                sys.exit("that sync is not open any more (closed, expired or taken by another): the cards already "
+                         "recorded stay, and the next sync does the rest")
+            os.remove(path)
+    except memoria.Busy:
+        sys.exit("another command is changing the sync mark: try again")
+    write(args.ledger, {"type": "board", **({"failed": args.failed} if args.failed else {"synced": True}),
+                        **({"tokens": args.tokens} if args.tokens is not None else {})})
+    print(f"board: sync failed ({args.failed})" if args.failed else "board: sync closed")
+
+
+def board_status(entries, ledger, integrated):
+    """The line of status: the current delivery only, with nothing written."""
+    found = board_config(ledger)
+    late = 0
+    if found["state"] == "on":
+        view = view_of(entries, ledger)
+        view["published"] = bool(integrated) and (not view["version"] or board_published(entries, ledger))
+        late = len(board.due(board.wanted(view, found["types"]), board_records(entries)))
+    return {"state": found["state"], "unfilled": found["unfilled"], "due": late,
+            "last_failure": board_failure(entries)}
+
+
+def board_line(found):
+    if found["state"] == "unanswered" and all(row["file"] == "CLAUDE.local.md" for row in found["unfilled"]):
+        return ("unfilled on this machine, " + ", ".join(row["line"] for row in found["unfilled"])
+                + " of Quadro de tarefas in CLAUDE.local.md: ask the user and write the answer")
+    if found["state"] == "unanswered":
+        return ("unfilled, " + "; ".join(f"{row['file']}: {row['line'] or 'section Quadro de tarefas'}"
+                                         for row in found["unfilled"])
+                + ": ask the user once whether the project has a task board, and write the answer, no included")
+    if found["state"] == "elsewhere":
+        return "synced by the session that integrates, in the main worktree"
+    return (f"{found['due']} card{'' if found['due'] == 1 else 's'} behind" if found["due"] else "up to date") + (
+        f" (last sync failed: {found['last_failure']})" if found["last_failure"] else "")
+
+
+def board_run(args):
+    found = board_config(args.ledger)
+    if found["state"] == "none":
+        print("no board: the project has none (Quadro de tarefas in CLAUDE.md)")
+        return
+    entries = read(args.ledger)
+    if not entries:
+        sys.exit("no delivery started: run start first")
+    turn = args.begin or args.end or args.failed
+    writing = args.card or args.drop or turn
+    if args.stage and not args.card or args.ref and not args.card:
+        sys.exit("--stage and --ref record a card: name it with --card")
+    if found["state"] != "on" and writing:
+        sys.exit("board: " + board_line({**found, "due": 0, "last_failure": None}))
+    if turn:
+        board_turn(args, entries)
+        return
+    if args.drop:
+        if not os.path.basename(args.ledger).startswith("ledger-"):
+            sys.exit("--drop stops following an archived delivery: name its ledger with --ledger")
+        write(args.ledger, {"type": "board", "dropped": True})
+        print(f"the board no longer follows {entries[0].get('slug')}")
+        return
+    report = {"state": found["state"], "unfilled": found["unfilled"],
+              "config": {key: found[key] for key in ("tool", "space", "columns", "types", "site", "server", "standard")},
+              "items": [], "held": [], "orphans": [], "unreadable": [], "last_failure": board_failure(entries),
+              "open": bool(board_sync(args.ledger))}
+    if found["state"] == "on":
+        for path in [args.ledger] + [path for path, _ in queued(args.ledger)]:
+            if not os.path.basename(path).startswith("ledger-"):
+                board_identify(path)
+        ledgers, report["unreadable"] = board_ledgers(args.ledger)
+        if args.card:
+            board_record(args, ledgers, found["types"])
+            return
+        for path, slug, items, orphans in board_owed(ledgers, found["types"]):
+            for item in items:
+                why = board_held(item, path, slug)
+                report["held" if why else "items"].append({"item": item["item"], "ledger": path, "why": why} if why
+                                                          else {**item, "ledger": path})
+            report["orphans"] += orphans
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+    print("board: " + board_line({**report, "due": len(report["items"]) + len(report["held"])}))
+    for item in report["items"]:
+        print(f"- {item['item']} -> {item['stage']} ({item['type']}, {item['ref'] or 'no card yet'}) of "
+              f"{item['ledger']}: {item['title']}")
+    for item in report["held"]:
+        print(f"held: {item['item']} of {item['ledger']}: its text has a problem ({item['why']}), so it does not leave")
+    for item in report["orphans"]:
+        print(f"orphan: {item['ref']} ({item['item']} of {item['ledger']}) left the plan: the user decides its card")
+    for path in report["unreadable"]:
+        print(f"unreadable: {path}")
+
+
+def board_record(args, ledgers, types):
+    """One card done: written in the ledger that holds its marker now, which may have been archived meanwhile."""
+    if not args.stage:
+        sys.exit("--card needs --stage")
+    if args.ref is not None and not BOARD_REF.fullmatch(args.ref):
+        sys.exit("--ref takes 1 to 60 characters of A-Z a-z 0-9 . _ # / -, the first a letter, a digit or #")
+    by_path = dict(ledgers)
+    named = os.path.abspath(args.ledger)
+    marked = args.card.startswith("foreman:")
+    places = list(by_path) if marked else [named] if args.named else [path for path, *_ in board_open(ledgers, types)]
+    found = []
+    for path in places:
+        entries = by_path.get(path, [])
+        items = {item["item"] for item in board.wanted({**view_of(entries, path), "published": True}, types)} | {
+            late["id"] for late in deferred(entries)} | {
+            card["item"] for card in board_records(entries).values()} if entries else set()
+        if marked:
+            records = {mark for mark in board_records(entries)}
+            hit = args.card in records or args.card in {board_marker(entries, path, item) for item in items}
+        else:
+            hit = args.card in items
+        if hit:
+            found.append(path)
+    if not found:
+        sys.exit(f"no item {args.card} in " + (named if args.named else "the deliveries the board follows"))
+    if len(found) > 1 and not marked:
+        sys.exit(f"{args.card} is in more than one delivery: name its ledger with --ledger, one of " + ", ".join(found))
+    marker = args.card if marked else next(
+        (mark for mark, card in board_records(by_path[found[0]]).items() if card["item"] == args.card),
+        None) or board_marker(by_path[found[0]], found[0], args.card)
+    target = board_holders(ledgers).get(marker, found[0])
+    item = next((late["id"] for late in deferred(by_path[target])
+                 if board_marker(by_path[target], target, late["id"]) == marker), marker.rsplit("#", 1)[1])
+    known = {mark: card for _, entries in ledgers for mark, card in board_records(entries).items()}
+    ref = args.ref or (known.get(marker) or {}).get("ref")
+    if not ref and args.stage != "gone":
+        sys.exit(f"{args.card} has no card recorded yet: name it with --ref")
+    if ref and any(mark != marker and card["ref"] == ref for _, entries in ledgers
+                   for mark, card in board_records(entries).items()):
+        sys.exit(f"{ref} is already the card of another item: check the marker on it")
+    write(target, {"type": "board", "marker": marker, "item": item, "stage": args.stage, "ref": ref})
+    print(f"board: {args.card} {args.stage}" + (f" ({ref})" if ref else ""))
+
+
+def board_origin(ledgers, text):
+    """What a deferred item moved here brings from the ledgers read before the archive: whether it is a bug and, with
+    a single origin, its marker and the card recorded for it. One whose decision names the delivery by slug comes
+    before one that says it in prose."""
+    origins = [(path, entries, late) for path, entries in ledgers for late in deferred(entries)
+               if MOVED_HERE.sub("", late["text"]) == text and (late["decision"] or "").lower().startswith("moved to ")]
+    origins = [origin for origin in origins if MOVED_TO.match(origin[2]["decision"])] or origins
+    markers, bug, card = set(), False, None
+    for path, entries, late in origins:
+        markers.add(board_marker(entries, path, late["id"]))
+        bug = bug or bool(late.get("bug"))
+        card = board_records(entries).get(board_marker(entries, path, late["id"])) or card
+    one = markers.pop() if len(markers) == 1 else None
+    return {**({"bug": True} if bug else {}), **({"marker": one} if one else {})}, card if one else None
 
 
 def lesson(args):
@@ -2697,14 +3066,18 @@ def history(args):
                "plugin": stamped[-1] if stamped else "unknown", "plugins": sorted(set(stamped), key=version_key),
                "cycles": ran, "fix_rounds": sum(cycle["fix_rounds"] for cycle in numbers["cycles"]),
                "findings": numbers["origins"], "seconds": numbers["time"]["agents"],
-               "tokens": sum(numbers["tokens"]["agents"].values())}
+               "tokens": sum(numbers["tokens"]["agents"].values()),
+               "board": {"late": entries[0].get("board_late") or 0,
+                         "failed": sum(1 for entry in entries if entry["type"] == "board" and entry.get("failed")),
+                         "tokens": sum(entry.get("tokens") or 0 for entry in entries if entry["type"] == "board")}}
         deliveries.append(row)
         group = groups.setdefault(row["plugin"], {"deliveries": 0, "cycles": 0, "fix_rounds": 0, "findings": {},
-                                                  "seconds": {}, "tokens": 0})
+                                                  "seconds": {}, "tokens": 0,
+                                                  "board": {"late": 0, "failed": 0, "tokens": 0}})
         for key in ("cycles", "fix_rounds", "tokens"):
             group[key] += row[key]
         group["deliveries"] += 1
-        for key in ("findings", "seconds"):
+        for key in ("findings", "seconds", "board"):
             for name, value in row[key].items():
                 group[key][name] = group[key].get(name, 0) + value
     NEEDS_INTERFACE, INTERFACE_AT_END = kept
@@ -2716,7 +3089,7 @@ def history(args):
                              "findings_per_cycle": {name: round(count / per, 2)
                                                     for name, count in group["findings"].items() if count},
                              "hours": {agent: round(seconds / 3600, 2) for agent, seconds in group["seconds"].items()},
-                             "tokens": group["tokens"]}
+                             "tokens": group["tokens"], "board": group["board"]}
     if args.json:
         print(json.dumps({"deliveries": deliveries, "versions": versions, "unreadable": unreadable}, indent=2,
                          ensure_ascii=False))
@@ -2726,7 +3099,9 @@ def history(args):
         hours = ", ".join(f"{agent} {value}h" for agent, value in group["hours"].items()) or "none measured"
         print(f"{version}: {group['deliveries']} deliveries, {group['cycles']} cycles, "
               f"{group['fix_rounds_per_cycle']} fix rounds per cycle; findings per cycle: {found}; hours: {hours}; "
-              f"{group['tokens']} tokens")
+              f"{group['tokens']} tokens"
+              + (f"; board: {group['board']['late']} cards late, {group['board']['failed']} sync failed, "
+                 f"{group['board']['tokens']} tokens" if any(group["board"].values()) else ""))
     for path in unreadable:
         print(f"unreadable: {path}")
 
@@ -2858,6 +3233,7 @@ def status(args):
     # only the user's security scan left: nothing moves without them, and autonomous.md deletes the heartbeat
     report["heartbeat"] = None if any(step["step"] == "security" for step in steps) else heartbeat(entries, auto)
     report["integrated"] = landed(entries, args.ledger)
+    report["board"] = board_status(entries, args.ledger, report["integrated"])
     report["after_full_qa"] = None if report["integrated"] else after_full(report["full_qa"], args.ledger,
                                                                          report["after_full_run"], head or "HEAD")
     left = (report["scope"] or {}).get("tasks_left")  # mid-delivery the list is noise; add --full still checks it
@@ -2927,6 +3303,8 @@ def status(args):
             print(f"ready: {', '.join(report['settings']['idle'])}, dependencies in and nothing in flight touching "
                   "them: dispatch them now, as capacity allows; when a setting holds them (the limit of heavy copies), "
                   "tell the user, with your recommendation")
+        if report["board"]["state"] != "none":
+            print("board: " + board_line(report["board"]))
         for item in pending:
             if item not in grouped:
                 print(f"pending: {item}")
@@ -3566,7 +3944,20 @@ def main():
     command = commands.add_parser("defer")
     command.add_argument("--text", required=True)
     command.add_argument("--recommend", required=True, help="what you would decide and why, read with the item")
+    command.add_argument("--bug", action="store_true", help="a defect: its card on the project's board is a bug")
     command.set_defaults(run=defer)
+    command = commands.add_parser("board")
+    command.add_argument("--json", action="store_true")
+    command.add_argument("--card", metavar="ITEM", help="the marker, or the id, of the item whose card was done")
+    command.add_argument("--stage", choices=(*board.STAGES, "gone"))
+    command.add_argument("--ref", help="the card's id on the board")
+    command.add_argument("--begin", action="store_true", help="open a sync; prints the token that closes it")
+    command.add_argument("--end", metavar="TOKEN", help="close the sync that token opened")
+    command.add_argument("--failed", choices=BOARD_FAILURES, help="close it as failed, with --token")
+    command.add_argument("--token", help="with --failed: the token --begin printed")
+    command.add_argument("--tokens", type=count, help="with --end or --failed: the tokens the board's agent used")
+    command.add_argument("--drop", action="store_true", help="stop following an archived delivery (--ledger)")
+    command.set_defaults(run=board_run)
     command = commands.add_parser("sensitive")
     command.add_argument("--reason", required=True, help="what makes the delivery sensitive (step 0)")
     command.set_defaults(run=sensitive)
@@ -3602,8 +3993,10 @@ def main():
     command = commands.add_parser("gate")
     command.add_argument("--verdict", required=True, choices=("READY", "NOT_READY"))
     command.add_argument("--failed", help="the checks that failed, comma-separated")
+    command.add_argument("--version", help="the version the delivery publishes (the Versão line)")
     command.set_defaults(run=gate_run)
     args = parser.parse_args()
+    args.named = bool(args.ledger)
     args.ledger = args.ledger or default_ledger(args.command)
     global NEEDS_INTERFACE, INTERFACE_AT_END
     NEEDS_INTERFACE = interface_line(args.ledger)

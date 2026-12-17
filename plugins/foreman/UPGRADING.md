@@ -4,6 +4,20 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.28.0 — o quadro de tarefas do projeto
+
+- **O foreman mantém os cards da entrega no quadro do projeto** (melhoria, decisão do dono, abordagem A do desenho `docs/specs/quadro-de-tarefas.md` do repositório): os cards eram criados e movidos à mão. Agora o `ledger.py board` calcula o que o quadro deveria mostrar e lista o que falta, e um agente em segundo plano, gerado em cada projeto só com as ferramentas do conector, cria e move os cards:
+  - plano aprovado: o épico e um card por tarefa, em Planejado;
+  - primeira tarefa de um ciclo despachada: os cards do ciclo em Fazendo; uma entrega pequena tem um card só;
+  - adiado para outra entrega: um card no Backlog, Bug com `defer --bug`, e o mesmo card segue o item de entrega em entrega;
+  - entrega integrada e com a tag: tudo em Feito, com a versão, que o gate passa a gravar no ledger.
+
+  O quadro nunca entra nas pendências, nos passos nem no gate. Uma falha do conector fica registrada, e a sincronização seguinte faz o que ficou. Um card só é tocado quando leva a linha de marcador da entrega, e um texto com segredo, termo do dono ou caminho de home fica retido. Nada sai no modo autônomo. Número: cards atrasados quando a entrega seguinte começa (meta 0), que o `history` soma com as falhas e os tokens.
+
+O prompt do kickoff cresceu um item, o que pergunta pelo quadro e gera o agente, porque é o único passo que prepara o projeto. O do manager não cresceu: saíram a explicação do heartbeat e o detalhe das linhas não preenchidas, que o próprio `status` já diz.
+
+**Ao atualizar:** o kickoff acrescenta a seção "Quadro de tarefas" ao `CLAUDE.md` e ao `CLAUDE.local.md`, o arquivo do agente ao `.gitignore`, e pergunta uma vez se o projeto tem quadro; "não tem quadro" encerra o assunto. Com quadro, o agente `foreman-board` só vale na sessão seguinte à que o gerou. As entregas arquivadas antes disso não viram cards. Um projeto que mandava o manager mexer no quadro por uma linha do `CLAUDE.md` ou de `docs/lessons.md` pode tirá-la.
+
 ## 1.27.0 — a vigia das sessões no hub
 
 - **O hub avisa quando uma sessão de projeto espera o dono** (melhoria, decisão do dono, abordagem A do desenho `docs/specs/vigia-das-sessoes.md` do repositório): o hub só mostrava o que esperava o dono quando ele escrevia, e uma sessão ficou parada numa pergunta sem aviso. Agora o hook novo `espera.py` grava, nas sessões dos projetos, um marcador por espera em `~/.foreman/espera/`:
