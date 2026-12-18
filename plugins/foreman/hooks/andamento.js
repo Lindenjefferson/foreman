@@ -140,7 +140,7 @@ function said(step) {
   const agent = step.task ? `revisão ${step.task === 'spec' ? 'da spec' : 'do plano'}` : AGENT[step.agent] ?? step.agent
   switch (step.step) {
     case 'dev': return step.task ? `dev de novo na ${taskName(step.task)} (${VERB[step.verdict] ?? step.verdict})`
-      : 'primeira tarefa do dev'
+      : step.tasks ? `dev nas tarefas do ciclo que faltam: ${step.tasks.join(', ')}` : 'primeira tarefa do dev'
     case 'reviewer': return 'revisão'
     case 'qa': return step.rerun ? 'qa de novo nos cenários da correção' : 'qa'
     case 'fix': return `correção (${plural(step.open, 'achado', 'achados')} ${step.agent === 'qa' ? 'do qa' : 'da revisão'})`

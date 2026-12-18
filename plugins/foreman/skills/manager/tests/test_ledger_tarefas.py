@@ -773,6 +773,19 @@ check("a done task, a running one with its minutes, and the median of the measur
       [(item["task"], item["state"]) for item in scope["tasks"]]
       == [("T1", "done"), ("T2", "running"), ("T3", "blocked"), ("T4", "todo")]
       and scope["tasks"][1]["minutes"] == 0 and scope["median_task_seconds"] == 600, scope)
+# reviewer and qa run once on the cycle's tasks: none is due while a task of the cycle's scope is in flight or not begun
+state = status(PLANNED)
+check("a task of the cycle in flight holds reviewer and qa back, and the next step waits on its dev",
+      not any(step["step"] in ("reviewer", "qa") for step in state["steps"])
+      and state["pending"][0].startswith("dev T2 dispatched"), (state["steps"], state["pending"]))
+run("release", "--task", "T2", ledger=PLANNED)
+state = status(PLANNED)
+check("a task of the cycle not begun is the next step, before reviewer and qa",
+      [step for step in state["steps"] if step["step"] in ("dev", "reviewer", "qa")] == [{"step": "dev", "tasks": ["T2"]}]
+      and "T2" in state["pending"][0], (state["steps"], state["pending"]))
+add("dev", "DONE", "T2", ledger=PLANNED)
+check("with every task of the cycle in, reviewer and qa are due",
+      {"reviewer", "qa"} <= {step["step"] for step in status(PLANNED)["steps"]}, status(PLANNED)["steps"])
 
 # the security scan, one review loop counted apart
 SEC = ".superpowers/security.jsonl"

@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.28.3 — revisão e qa esperam as tarefas do ciclo
+
+- **O `status` pedia reviewer e qa no meio do ciclo** (defeito, achado num projeto do autor, foreman 1.28.2, modo autônomo e uma tarefa de cada vez): com parte das tarefas do ciclo integradas, outra em voo e outras ainda por começar, o `status` dava "reviewer has not reviewed the latest changes", e o `stop-guard.py` recusava cada fim de vez (cinco seguidas) pedindo reviewer e qa, que o passo 4.2 roda uma vez só, depois das tarefas do ciclo. O `cycle_state` só olhava as execuções do ciclo, sem os claims em voo nem o `scope`. Agora, enquanto uma tarefa do ciclo está em voo, ou uma do `scope` do ciclo não começou, reviewer e qa não são passo; sem nenhuma em voo, as que não começaram viram o passo `{"step": "dev", "tasks": [...]}`, que a linha de andamento mostra. Número: fins de vez recusados pelo `stop-guard.py` com um `dev` do ciclo em voo (meta 0).
+
+**Ao atualizar:** nada muda. O contorno usado à espera do conserto foi encerrar a vez mesmo com o aviso do `stop-guard.py`; ele não deixa rastro no projeto.
+
 ## 1.28.2 — a medida do agente começa na primeira mensagem
 
 - **`add --from-agent` contava horas antes do despacho** (defeito, achado pela vigia em três projetos do autor, foreman 1.27.0 e 1.28.1): desde 15/12, a transcrição de um subagente abre com uma linha `attachment` carimbada no começo da sessão do manager, e o `transcript_measure` media do primeiro carimbo de qualquer linha. Uma tarefa de uns 26 min ficou com 11 473 s, e uma entrega somou 31,9 h de agentes para no máximo 7,2 h. Agora a medida começa na primeira linha com mensagem. Número: horas por agente do `history` contra o relógio da entrega (aquela tarefa passa a 1 536 s).
