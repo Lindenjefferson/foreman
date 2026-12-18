@@ -378,7 +378,9 @@ rule's Número: is compared against; a folder or ledger it cannot read is listed
 steps: one {"step": resume|dev|reviewer|qa|fix|review|waive|ask| stop|decide|newcomer, ...} per pending item, with its detail
 (task and verdict, agent, open findings and the report path, a qa re-run, with after_full once a full qa is recorded,
 for add --after-full, a review round with its from and report, a review loop to waive, a deferred id and text, the
-pause text); a task in flight is no step. Once the cycle closes with nothing else pending, the gate's Newcomer check
+pause text); a task in flight is no step. reviewer and qa read the cycle's tasks once: while a task of the cycle is in
+flight, or of its scope not begun, neither is a step, and with none in flight the ones not begun are {"step": "dev",
+"tasks": [...]}. Once the cycle closes with nothing else pending, the gate's Newcomer check
 runs in the delivery's tree (as full_qa_blockers reads it), and what it would still ask for is a newcomer step.
 
 scope: the plan cycles recorded with scope, in the order first recorded (a later scope for a cycle replaces its tasks
@@ -3139,6 +3141,17 @@ def status(args):
     loops, steps = review_state(entries, auto)
     # a task in flight again after a verdict that was not done is no step: its run is pending below
     kept = [(text, step) for text, step in zip(pending, state["steps"]) if step.get("task") not in held]
+    scope_now = progress(entries, closed, held, args.ledger)
+    # reviewer and qa read the cycle's tasks once (step 4.2): a task of the cycle in flight, or of its scope not begun,
+    # holds them back; with none in flight, the one not begun is the step
+    flying = [task for task in held if later_cycle(entries, groups[-1], task) is None]
+    unbegun = [item["task"] for item in (scope_now or {}).get("tasks", [])
+               if item["cycle"] == scope_now["current"] and item["state"] in ("todo", "blocked")]
+    if flying or unbegun:
+        kept = [(text, step) for text, step in kept if step not in ({"step": "reviewer"}, {"step": "qa"})]
+    if unbegun and not flying:
+        kept.insert(0, (f"dev {', '.join(unbegun)} of cycle {scope_now['current']} not dispatched yet: reviewer and qa "
+                        "run once the cycle's tasks are in", {"step": "dev", "tasks": unbegun}))
     pending = loops + [text for text, _ in kept]
     for task, claim in claims(entries).items():
         later = None if closed else later_cycle(entries, groups[-1], task)
@@ -3219,7 +3232,7 @@ def status(args):
               "after_full_run": rerun[-1] if rerun else None, "leftovers": left,
               "tasks": {task: entry["verdict"] for task, entry in state["tasks"].items()},
               "reviewer": state["reviewer"], "qa": state["qa"], "runs": groups[-1], "pending": pending,
-              "steps": steps, "scope": progress(entries, closed, held, args.ledger),
+              "steps": steps, "scope": scope_now,
               "unmeasured": [{"agent": entry["agent"], "task": entry.get("task") or "", "at": entry["at"]}
                              for entry in entries if entry["type"] == "run" and entry.get("seconds") is None
                              and entry.get("waived") is None],

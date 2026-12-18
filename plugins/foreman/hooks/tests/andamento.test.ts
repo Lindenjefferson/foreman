@@ -241,6 +241,8 @@ test('the pane spells out each kind of step', () => {
   expect(paneLines(asked, [], NOW)).toContain('- falar com você (revisão ainda reprova depois da correção)')
   expect(paneLines(asked, [], NOW)).toContain('- dev de novo na T2.1 (travou)')
   expect(paneLines({ ...STATUS, steps: [{ step: 'dev' }] }, [], NOW)).toContain('- primeira tarefa do dev')
+  expect(paneLines({ ...STATUS, steps: [{ step: 'dev', tasks: ['T3.5', 'T3.6'] }] }, [], NOW))
+    .toContain('- dev nas tarefas do ciclo que faltam: T3.5, T3.6')
   const loop = { ...STATUS, steps: [{ step: 'review', task: 'plan', round: 2, open: 3, report: '/w/r.md' },
                                      { step: 'ask', task: 'spec', rounds: 3 }, { step: 'stop', task: 'plan', rounds: 4 }] }
   expect(paneLines(loop, [], NOW)).toContain('- revisão do plano, rodada 2 (3 achados abertos)')
