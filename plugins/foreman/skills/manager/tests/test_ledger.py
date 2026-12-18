@@ -827,6 +827,16 @@ r = run("add", "--agent", "dev", "--task", "T8", "--verdict", "DONE", "--from-ag
 check("a new agent is measured from its first message, not from the lines with no message stamped when the "
       "coordinator's session began", r.returncode == 0 and last_run(REPORTS).get("seconds") == 300,
       (r.stderr, last_run(REPORTS)))
+with open(os.path.join(transcripts, "agent-z4z5z6.jsonl"), "w", encoding="utf-8") as handle:
+    for line in (at(8000, {"role": "user", "content": "go"}, "user"),
+                 at(8100, {"role": "assistant", "content": [{"type": "text", "text": "cut"}]}),
+                 at(0, None, "attachment"), at(8200, {"role": "user", "content": "go on"}, "user"),
+                 at(8300, handback("DONE")), at(8300, delivered, "user")):
+        handle.write(json.dumps(line) + "\n")
+r = run("add", "--agent", "dev", "--task", "T9", "--verdict", "DONE", "--from-agent", "z4z5z6", ledger=REPORTS)
+check("a line with no message stamped before the agent's latest line never pulls its measure back (an interrupted "
+      "agent resumed with the session's attachment)", r.returncode == 0 and last_run(REPORTS).get("seconds") == 300,
+      (r.stderr, last_run(REPORTS)))
 del os.environ["CLAUDE_CONFIG_DIR"]
 add("dev", "DONE", "fix-1", ledger=REPORTS)
 check("a run without --report has no report key", "report" not in status(REPORTS)["runs"][0]
