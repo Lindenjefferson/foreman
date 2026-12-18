@@ -171,8 +171,8 @@ last SubagentHandback message, else its last text) is read from its transcript,
 reports/<slug>/<agent>-<id>.md beside the ledger and kept as the run's --report, so a report the manager's context
 lost in a compaction is still on disk; with no transcript it is refused, naming --report. Given with --report (a
 design review written beside qa's report), it still saves and measures, and the run keeps the --report file. It
-also measures the run from that transcript, as the completion notifications count it (from its first to its last
-timestamp, after the last one measured by the previous run naming that agent when it was resumed, kept as the
+also measures the run from that transcript, as the completion notifications count it (from its first line with a
+message to its last timestamp, after the last one measured by the previous run naming that agent when it was resumed, kept as the
 run's from_agent and measured_to, less each wait for the coordinator after a delivered report or an ended turn, and the four
 token counts of its last message with usage), unless --seconds or --tokens is given; a dev run takes it for that
 alone (the dev's report is checked before integrating, never saved), and with no transcript it is refused, naming
@@ -746,14 +746,17 @@ def moment_of(stamp):
 
 def transcript_measure(path, since=None):
     """(seconds, tokens, last) of a finished subagent, as its completion notifications count them: its timestamps
-    after since (the last one the previous run of a resumed agent measured), from first to last less each wait for
+    after since (the last one the previous run of a resumed agent measured), from its first line with a message (an
+    attachment carries the coordinator session's start: a line with no message stamped before the latest line counts
+    nowhere) to its last, less each wait for
     the coordinator: from a SubagentHandback or a turn ended with end_turn (or since) to the next user message that is
     no tool result and no notification of the agent's own background task; a line written late counts once. Also the
     four token counts of its last message with usage after since, and the last timestamp; each None when lacking."""
     stamps, usage, segments, waiting = [], None, [], since is not None
     for stamp, message in transcript_messages(path):
         moment = moment_of(stamp)
-        if since and (not moment or moment <= since):
+        if (since and (not moment or moment <= since)) or (not message and (
+                not stamps or not moment or moment < stamps[-1])):
             continue
         content = message.get("content")
         blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
