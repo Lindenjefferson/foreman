@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.28.2 — a medida do agente começa na primeira mensagem
+
+- **`add --from-agent` contava horas antes do despacho** (defeito, achado pela vigia em três projetos do autor, foreman 1.27.0 e 1.28.1): desde 15/12, a transcrição de um subagente abre com uma linha `attachment` carimbada no começo da sessão do manager, e o `transcript_measure` media do primeiro carimbo de qualquer linha. Uma tarefa de uns 26 min ficou com 11 473 s, e uma entrega somou 31,9 h de agentes para no máximo 7,2 h. Agora a medida começa na primeira linha com mensagem. Número: horas por agente do `history` contra o relógio da entrega (aquela tarefa passa a 1 536 s).
+
+**Ao atualizar:** nada muda. As horas gravadas desde 15/12 pela 1.27.0 e pela 1.28.1 continuam infladas no ledger e no `history`: não comparar essas versões por horas.
+
 ## 1.28.1 — a versão da aprovação permanente e a linha de interface sem comando
 
 - **`approve --until` aceitava uma versão inválida** (defeito, achado pela revisão da 1.28.0): `approve --until abc` gravava "standing approval up to vabc", e `2` ou `1.30` também passavam; com uma dessas, o `bash-guard.py` liberava no modo autônomo a publicação de uma entrega com o gate READY que o dono não tinha aprovado. O `ledger.py` definia `version_key` duas vezes, e a do `history` escondia a que confere o `x.y.z`. Agora as duas têm nomes diferentes, uma aprovação gravada sem `x.y.z` não aprova nada, uma versão absurda não derruba mais o guard (que, derrubado, deixava passar), e o teste de integridade recusa um script que defina a mesma função duas vezes. Número: aprovações permanentes sem `x.y.z` aceitas (meta 0).
