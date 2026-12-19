@@ -54,6 +54,25 @@ run("note", "--text", "waits on the owner", "--validar", "--recommend", "accept"
 check("a delivery stopped on a VALIDAR note, nothing in flight: no heartbeat warning (the rule deletes the heartbeat)",
       status(TRACE)["heartbeat"] is None, status(TRACE)["heartbeat"])
 run("status", "--tick", ledger=TRACE)
+# nothing in flight and nothing left but the user (the gate READY, approval 2): autonomous.md deletes the heartbeat
+IDLE = ".superpowers/idle.jsonl"
+run("start", "--slug", "idle", ledger=IDLE)
+run("mode", "autonomous", ledger=IDLE)
+add("dev", "DONE", "T1", ledger=IDLE)
+add("reviewer", "PASS", ledger=IDLE)
+add("qa", "PASS", ledger=IDLE)
+run("gate", "--verdict", "READY", ledger=IDLE)
+lines = open(os.path.join(repo, IDLE), encoding="utf-8").read().splitlines()
+open(os.path.join(repo, IDLE), "w", encoding="utf-8", newline="\n").write("\n".join(
+    json.dumps({**json.loads(line), "at": old}) if json.loads(line)["type"] in ("tick", "mode") else line
+    for line in lines) + "\n")
+state = status(IDLE)
+check("the gate READY with nothing in flight: no heartbeat warning, in the status nor in its text",
+      state["ready_for_gate"] is True and state["heartbeat"] is None and "CronList" not in run("status", ledger=IDLE).stdout,
+      (state["ready_for_gate"], state["pending"], state["heartbeat"]))
+run("claim", "--task", "fix-1", "--why", "user", ledger=IDLE)
+check("a fix in flight after the gate still asks for the heartbeat", status(IDLE)["heartbeat"] is not None,
+      status(IDLE)["heartbeat"])
 
 # The gate's verdict goes in the ledger
 r = run("gate", "--verdict", "NOT_READY", "--failed", "Ledger,Docs", ledger=TRACE)
