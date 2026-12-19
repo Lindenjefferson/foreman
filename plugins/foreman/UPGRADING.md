@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.28.4 — sem cobrar o heartbeat quando nada anda sem o dono
+
+- **O `status` cobrava o heartbeat com o gate READY** (defeito, achado num projeto do autor, foreman 1.28.3, modo autônomo): o `references/autonomous.md` manda apagar o heartbeat quando nada mais anda sem o usuário, mas o `status`, e com ele o hook de início de sessão, seguia dizendo "no tick for 249 min in autonomous mode … create it if it is gone". Agora, sem nada em voo e sem nada pendente (gate READY, aprovação 2), o `status` não pede heartbeat, como já não pedia na pausa, depois de uma nota VALIDAR e diante da varredura de segurança. Número: avisos de heartbeat com o gate READY e nada em voo (meta 0).
+
+**Ao atualizar:** nada muda.
+
 ## 1.28.3 — revisão e qa esperam as tarefas do ciclo
 
 - **O `status` pedia reviewer e qa no meio do ciclo** (defeito, achado num projeto do autor, foreman 1.28.2, modo autônomo e uma tarefa de cada vez): com parte das tarefas do ciclo integradas, outra em voo e outras ainda por começar, o `status` dava "reviewer has not reviewed the latest changes", e o `stop-guard.py` recusava cada fim de vez (cinco seguidas) pedindo reviewer e qa, que o passo 4.2 roda uma vez só, depois das tarefas do ciclo. O `cycle_state` só olhava as execuções do ciclo, sem os claims em voo nem o `scope`. Agora, enquanto uma tarefa do ciclo está em voo, ou uma do `scope` do ciclo não começou, reviewer e qa não são passo; sem nenhuma em voo, as que não começaram viram o passo `{"step": "dev", "tasks": [...]}`, que a linha de andamento mostra. Número: fins de vez recusados pelo `stop-guard.py` com um `dev` do ciclo em voo (meta 0).
