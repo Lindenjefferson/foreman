@@ -18,11 +18,11 @@ Só estas, e a pasta própria do projeto que este índice nomear aqui: o `gate.p
 - [`novidades.md`](novidades.md) — o que mudou em cada versão, uma linha por mudança visível a quem usa; o `manager` escreve no commit da versão, e o `gate.py` cobra a entrada de cada minor ou major.
 - [`discovery/`](discovery/) — achados estruturados das fontes brutas (gerados pelo agente `discovery`).
 - `specs/` — uma spec por entrega grande (`<slug>.md`), decidida antes de codar.
-- `plans/` — um plano por entrega (`<slug>.md`), o que o `manager` executa e o `gate.py` rastreia (e recusa em outro lugar).
+- `plans/` — o plano da entrega em curso e os das próximas (`<slug>.md`), o que o `manager` executa e o `gate.py` rastreia (e recusa em outro lugar); o de uma entrega publicada sai no começo da seguinte.
 - `mockups/` — um mockup por entrega com tela (`<slug>.html`), feito na rodada de design.
 
 Os três usam o **mesmo slug da entrega**, e cada pasta aparece na primeira entrega que a tem.
-- [`quality-reports/`](quality-reports/) — um relatório por entrega aprovada (gerado pelo `gate.py`).
+- [`quality-reports/`](quality-reports/) — o relatório da última entrega aprovada (gerado pelo `gate.py`, que tira os anteriores).
 - [`lessons.md`](lessons.md) — regras curtas aprendidas com erros das entregas, só as que não viraram checagem automática; o `dev` e o `reviewer` leem antes de cada tarefa.
 
 ## Diferença em relação à especificação
@@ -35,9 +35,9 @@ Os três usam o **mesmo slug da entrega**, e cada pasta aparece na primeira entr
 ```markdown
 # Módulo N — Nome
 
-**Status**: 📋 planejado | 🚧 em desenvolvimento | ✅ implementado — uma frase do que existe hoje, sem tarefa nem data; o histórico fica no git e nos planos
+**Status**: 📋 planejado | 🚧 em desenvolvimento | ✅ implementado — uma frase do que existe hoje, sem tarefa nem data; o histórico fica no git
 
-**Spec de origem**: <arquivo e seção>
+**Spec de origem**: <arquivo e seção em `docs/specs/`; nunca o plano, que sai>
 
 ## Propósito
 ## Decisões de design

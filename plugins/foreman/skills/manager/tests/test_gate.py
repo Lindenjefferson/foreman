@@ -1188,5 +1188,137 @@ check("Secrets FAILs on a commit author outside the autor lines of the owner's l
       re.search(r"Secrets:\s+FAIL", r.stdout) and "autor" in r.stdout, r.stdout)
 sh("git", "config", "--global", "--unset", "foreman.terms")
 
+# only the last delivery's report stays, and the documents say what exists today
+repo = os.path.join(base_dir, "repo-estado")
+os.makedirs(os.path.join(repo, "docs", "quality-reports"))
+os.makedirs(os.path.join(repo, "docs", "plans"))
+sh("git", "init", "-q", "-b", "main")
+sh("git", "config", "user.email", "t@t.com")
+sh("git", "config", "user.name", "t")
+write(".gitignore", ".superpowers/\n")
+write("CLAUDE.md", f"# p\n\n## Comandos\n\n{TESTS}")
+OLD = ["docs/quality-reports/2026-01-01-a.md", "docs/quality-reports/2026-01-02-b.md"]
+for path in (OLD[0], "docs/quality-reports/LEIA.md", "docs/plans/b.md", "docs/plans/futuro.md"):
+    write(path, "# x\n")
+sh("git", "add", ".")
+sh("git", "commit", "-q", "--no-verify", "-m", "base")
+
+
+def with_header():
+    """The opening of a report whose delivery started at the current head: its start read every report there."""
+    at = sh("git", "rev-parse", "--short", "HEAD").strip()
+    return f"# x\n\n2026-01-02 · {at}..{at}\n"
+
+
+commit(OLD[1], with_header(), "docs: quality report b")
+sh("git", "switch", "-q", "-c", "feat/c")
+ledger_cmd("start", "--slug", "c", "--base", "main")
+sh("git", "switch", "-q", "main")
+PARALLEL = "docs/quality-reports/2026-01-03-paralela.md"
+commit(PARALLEL, with_header() + "\n## Deferred\n\n- D1 thing -> moved to d: later\n", "docs: a parallel delivery")
+sh("git", "switch", "-q", "feat/c")
+sh("git", "merge", "-q", "--no-ff", "--no-edit", "main")
+commit("docs/guia.md", "O backup roda à noite.\nO dado pessoal costuma sobreviver no histórico do git.\n", "docs: guide")
+close_cycle()
+
+
+def reports_kept():
+    return sorted(name for name in os.listdir(os.path.join(repo, "docs", "quality-reports")))
+
+
+KEPT = ["2026-01-01-a.md", "2026-01-02-b.md", "2026-01-03-paralela.md", "LEIA.md"]
+r = gate("--report", "c", "--cmd", "Testes=exit 1")
+check("NOT READY keeps the earlier reports and a clean tree", r.returncode == 1 and reports_kept() == KEPT
+      and sh("git", "status", "--porcelain") == "", (r.stdout, reports_kept(), sh("git", "status", "--porcelain")))
+sh("git", "rm", "-q", OLD[0])
+TODAY = __import__("datetime").date.today().isoformat()
+write(f"docs/quality-reports/{TODAY}-c.md", "# half\n")
+sh("git", "add", "docs/quality-reports")
+r = gate("--report", "c")
+check("a killed run's draft and removals are undone before the checks", "Clean tree: PASS" in r.stdout, r.stdout)
+check("READY stages the new report and the removal of those start read, and keeps the report a parallel "
+      "delivery brought in later (its moved items were never carried) and any other file",
+      r.returncode == 0 and reports_kept() == ["2026-01-03-paralela.md", f"{TODAY}-c.md", "LEIA.md"]
+      and sh("git", "diff", "--cached", "--name-status").split() == ["D", OLD[0], "D", OLD[1], "A",
+                                                                     f"docs/quality-reports/{TODAY}-c.md"],
+      (r.stdout, sh("git", "diff", "--cached", "--name-status")))
+check("a plan still there after its delivery was published is a warning, a future plan is not",
+      "docs/plans/b.md" in r.stdout and "futuro.md" not in r.stdout, r.stdout)
+check("a sentence about the git history is no mark of what left", "docs/guia.md" not in r.stdout, r.stdout)
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: quality report")
+sh("git", "mv", f"docs/quality-reports/{TODAY}-c.md", "docs/quality-reports/2026-01-09-c.md")
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: the report of an earlier day")
+r = gate("--report", "c")
+check("the gate run again on another day replaces the delivery's own report",
+      r.returncode == 0 and reports_kept() == ["2026-01-03-paralela.md", f"{TODAY}-c.md", "LEIA.md"],
+      (r.stdout, reports_kept()))
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: quality report again")
+sh("git", "rm", "-q", "docs/plans/b.md")
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: the plan of a published delivery leaves")
+r = gate()
+check("removing a published plan after the last review keeps the gate READY", r.returncode == 0, r.stdout)
+write("docs/novidades.md", "- tela antiga removida em 2026-02-03\n")
+write("docs/guia.md", "O spike foi removido em 2026-12-23; está no histórico do git.\nA chave (apagada em 03/12/2026).\n"
+      "The old page is in the git history.\nDeleted on 2026-12-01.\nO backup roda à noite.\n")
+sh("git", "add", ".")
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: marks")
+r = gate()
+marks = next((line for line in r.stdout.splitlines() if line.startswith("warning:") and "docs/guia.md" in line), "")
+check("a line added to a document that marks what left is a warning naming each line, never in novidades.md",
+      all(f"docs/guia.md:{number}" in marks for number in (1, 2, 3, 4)) and "docs/guia.md:5" not in marks
+      and "novidades" not in marks, r.stdout)
+shutil.rmtree(os.path.join(repo, ".superpowers"))
+r = gate("--base", "main", "--report", "solta")
+check("without a ledger nothing carried the moved items, so no report leaves", "2026-01-03-paralela.md" in reports_kept(),
+      (r.stdout, reports_kept()))
+
+# a link to a report that leaves
+sh("git", "switch", "-q", "main")
+sh("git", "switch", "-q", "-c", "feat/link")
+os.makedirs(os.path.join(repo, "docs", "modulos"), exist_ok=True)
+commit("docs/README.md", "# Docs\n\n[o último](quality-reports/2026-01-02-b.md)\n", "docs: index")
+ledger_cmd("start", "--slug", "link", "--base", "main")
+close_cycle()
+r = gate("--report", "link")
+check("a link to a report this gate removes is a dead link already now",
+      "dead link: docs/README.md -> quality-reports/2026-01-02-b.md" in r.stdout, r.stdout)
+
+# a ledger an earlier version started recorded no report read
+sh("git", "rm", "-q", "docs/README.md")
+sh("git", "commit", "-q", "--no-verify", "-m", "docs: no index")
+OPEN = os.path.join(repo, ".superpowers", "ledger.jsonl")
+with open(OPEN, encoding="utf-8") as handle:
+    entries = [json.loads(line) for line in handle]
+entries[0].pop("reports")
+with open(OPEN, "w", encoding="utf-8", newline="\n") as handle:
+    handle.write("".join(json.dumps(entry) + "\n" for entry in entries))
+close_cycle("fix-1")
+r = gate("--report", "link")
+check("with a ledger from an earlier version, which read only the latest report, none of the others leaves",
+      r.returncode == 0 and set(KEPT) <= set(reports_kept()), (r.stdout, reports_kept()))
+
+# a project in a subfolder of the repository
+root = repo = os.path.join(base_dir, "repo-sub")
+os.makedirs(os.path.join(repo, "app", "docs", "quality-reports"))
+sh("git", "init", "-q", "-b", "main")
+sh("git", "config", "user.email", "t@t.com")
+sh("git", "config", "user.name", "t")
+write(".gitignore", ".superpowers/\n")
+write("app/CLAUDE.md", f"# p\n\n## Comandos\n\n{TESTS}")
+write("app/docs/quality-reports/2026-01-01-a.md", "# x\n")
+sh("git", "add", ".")
+sh("git", "commit", "-q", "--no-verify", "-m", "base")
+repo = os.path.join(root, "app")
+os.makedirs(os.path.join(repo, ".superpowers"))
+SUB = ("--ledger", os.path.join(repo, ".superpowers", "ledger.jsonl"))
+ledger_cmd(*SUB, "start", "--slug", "s", "--base", "main")
+for agent, more in (("dev", ["--task", "T1", "--verdict", "DONE"]), ("reviewer", ["--verdict", "PASS"]),
+                    ("qa", ["--verdict", "PASS"])):
+    ledger_cmd(*SUB, "add", "--agent", agent, *more)
+r = gate(*SUB, "--report", "s", "--cmd", "Testes=exit 1")
+check("NOT READY in a subfolder of the repository puts the earlier reports back too",
+      r.returncode == 1 and "running Testes" in r.stdout and reports_kept() == ["2026-01-01-a.md"]
+      and sh("git", "status", "--porcelain") == "", (r.stdout, reports_kept(), sh("git", "status", "--porcelain")))
+
 print("ALL PASS" if all(results) else "SOME FAILED", f"({sum(results)}/{len(results)})")
 sys.exit(0 if all(results) else 1)

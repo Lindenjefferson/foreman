@@ -4,6 +4,18 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.29.0 — a documentação diz o que existe hoje
+
+- **Planos e relatórios não se acumulam mais** (melhoria, decisão do dono): cada entrega deixava um plano e um relatório a mais (um projeto do autor chegou a 60 e 71), e nada os tirava. Agora fica só o relatório da última entrega: o `gate.py --report` tira, no mesmo commit, os que o `start` da entrega já tinha lido (ele os registra no ledger). O `ledger.py start` lista os planos das entregas publicadas (os que têm relatório com o mesmo slug) e quem os cita, e o `manager` os apaga no primeiro commit da branch; um plano de entrega futura fica. O que saiu continua no commit de cada versão. Número: relatórios e planos publicados por projeto depois do merge (meta 1 de cada).
+- **Os adiados de uma entrega paralela não se perdem**: o `start` lia só o relatório mais novo, e o que uma entrega paralela tinha adiado ficava num relatório que ninguém lia. Agora ele lê também cada relatório que a base do mais novo não tinha, e o gate não apaga um relatório que nenhum `start` leu. Número: itens adiados sem decisão num relatório apagado (meta 0).
+- **Documento sem marca do que saiu** (melhoria, decisão do dono): o molde do `CLAUDE.md` ganha a regra, no lugar da linha dos relatórios, e o gate avisa a cada linha nova do tipo "removido em <data>" ou "está no histórico do git" (fora de `docs/novidades.md`). Número: avisos desses por entrega (meta 0).
+
+**Ao atualizar:** com o ok do dono, numa branch de documentação:
+- Apagar de `docs/quality-reports/` todos os relatórios menos o último, conferindo antes que nenhum adiado dos outros ficou sem decisão. Sem esta limpeza, o gate da primeira entrega começada na 1.29.0 os apaga; numa entrega começada antes, ele não toca neles.
+- Apagar de `docs/plans/` os planos das entregas publicadas, depois de levar para `docs/modulos/` ou `docs/arquitetura.md` o que ainda vale e só está neles. Procurar antes quem os cita (`git grep plans/`): um teste do projeto que lê um plano muda primeiro, e um link passa a apontar para a spec ou some.
+- No `CLAUDE.md`, trocar a linha "Cada entrega aprovada pelo `gate.py` gera um relatório" pela nova do molde; no `docs/README.md`, as linhas de `plans/`, de `quality-reports/` e do **Status**.
+- Tirar dos documentos as marcas do que saiu e os cadernos do que foi feito, deixando o estado atual.
+
 ## 1.28.4 — sem cobrar o heartbeat quando nada anda sem o dono
 
 - **O `status` cobrava o heartbeat com o gate READY** (defeito, achado num projeto do autor, foreman 1.28.3, modo autônomo): o `references/autonomous.md` manda apagar o heartbeat quando nada mais anda sem o usuário, mas o `status`, e com ele o hook de início de sessão, seguia dizendo "no tick for 249 min in autonomous mode … create it if it is gone". Agora, sem nada em voo e sem nada pendente (gate READY, aprovação 2), o `status` não pede heartbeat, como já não pedia na pausa, depois de uma nota VALIDAR e diante da varredura de segurança. Número: avisos de heartbeat com o gate READY e nada em voo (meta 0).

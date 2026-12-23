@@ -155,7 +155,7 @@ def wanted(view, types):
         title, text = cut(late["text"]), f"{late['text']}\nOrigem: entrega {slug}, {late['id']}"
         if view["sensitive"]:
             title, text = (f"Item adiado {late['id']}",
-                           f"{late['id']}: ver o relatório da entrega {slug} em docs/quality-reports/")
+                           f"{late['id']}: ver o relatório da entrega {slug}, no commit da versão dela")
         kind = "bug" if late["bug"] else "task"
         if decision.startswith("moved to"):
             item(late["id"], "backlog", kind, title, text, **own)

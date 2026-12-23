@@ -38,7 +38,7 @@ Enquanto isso, abaixo do prompt, até três linhas dizem em que ciclo a entrega 
 
 ## 5. O gate e a sua segunda aprovação (✋ 2)
 
-O `gate.py` roda local, sem agente, e responde READY ou NOT READY. Ele confere que o ledger não tem nada pendente, que cada critério de aceite tem teste, o build, os tipos, o lint, a suíte inteira, a auditoria de dependências, o README e a documentação no padrão e a varredura de segredos e de dados pessoais (termos do dono, caminhos de home, autor dos commits) no histórico da branch. Depois grava o relatório de qualidade em `docs/quality-reports/`, com as métricas da entrega.
+O `gate.py` roda local, sem agente, e responde READY ou NOT READY. Ele confere que o ledger não tem nada pendente, que cada critério de aceite tem teste, o build, os tipos, o lint, a suíte inteira, a auditoria de dependências, o README e a documentação no padrão e a varredura de segredos e de dados pessoais (termos do dono, caminhos de home, autor dos commits) no histórico da branch. Depois grava o relatório de qualidade em `docs/quality-reports/`, com as métricas da entrega, no lugar do anterior.
 
 Com READY, você decide o merge e o push. Nada sai da máquina sem esse pedido.
 

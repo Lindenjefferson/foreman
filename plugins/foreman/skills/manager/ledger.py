@@ -244,13 +244,18 @@ Items moved from the quality report
 -----------------------------------
 
 start also carries each item the latest quality report (the docs/quality-reports/*.md git added last at the ledger's
-project root, else the last by name) moved to a later delivery, a line of its Deferred section whose decision, after
+project root, else the last by name), and any report that one's base did not have (a delivery that ran in parallel),
+moved to a later delivery, a line of its Deferred section whose decision, after
 the first arrow, starts with "moved to" in any case, as a deferred item of the new delivery (numbered after the ones a
 promoted preparation brought), recommending that decision, so it needs a decision before the gate and is never
 forgotten. An item whose decision names another delivery (a slug right after "moved to", then a colon) is passed on
 instead: deferred and resolved with that same decision, so the next report carries it on and only the delivery it
 names decides it. Its text keeps only the last "(moved here by ...)", and copies of one item (the same text but for
-those) carry once, the first of them.
+those) carry once, the first of them. The start entry records the reports read (reports), the only ones the gate
+removes when it writes this delivery's.
+
+start then names the plan of each delivery whose quality report is there (docs/plans/<slug>.md), to remove in the
+branch's first commit, with the files that cite it: the documents say what exists today, and git keeps the rest.
 
 Pending check and fix-round limits
 ----------------------------------
@@ -525,6 +530,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -564,6 +570,8 @@ INTERFACE_AT_END = False
 FIX_REASONS = ("finding", "gate", "red", "user", "finishing", "lesson")
 QUALITY_REPORTS = "docs/quality-reports"
 MOVED = re.compile(r"- D\d+ (.*?) -> (moved to .*)", re.IGNORECASE)
+REPORT_NAME = re.compile(r"\d{4}-\d{2}-\d{2}-(.+)\.md")
+REPORT_RANGE = re.compile(r"\b([0-9a-f]{7,40})\.\.[0-9a-f]{7,40}\b")
 MOVED_TO = re.compile(r"moved to ([a-z0-9][\w.-]*):", re.IGNORECASE)
 MOVED_HERE = re.compile(r"(?:\s*\(moved here by [^)]*\))+$")
 DONE = ("DONE", "DONE_WITH_CONCERNS")
@@ -1187,6 +1195,9 @@ def start(args):
         target = archive_path(args.ledger, entries[0].get("slug"))
         os.replace(args.ledger, target)
         print(f"archived {entries[0].get('slug')} to {target}")
+    carry, read_reports = carried(args.ledger)
+    if read_reports:
+        late["reports"] = read_reports
     prepared = next_path(args.ledger, args.slug)
     if os.path.exists(prepared):
         with open(prepared, encoding="utf-8") as handle:
@@ -1207,12 +1218,12 @@ def start(args):
         print(f"started {args.slug} at {base[:12]}")
     if shown["state"] == "on":
         board_identify(args.ledger)
-    report, moved = carried(args.ledger)
     passed, offset, first = [], len(deferred(read(args.ledger))), {}
-    for text, decision in moved:
-        first.setdefault(MOVED_HERE.sub("", text), decision)
-    moved = list(first.items())
-    for number, (bare, decision) in enumerate(moved, offset + 1):
+    for text, decision, report in carry:
+        first.setdefault(MOVED_HERE.sub("", text), (decision, report))
+    moved = [(bare, *rest) for bare, rest in first.items()]
+    reports = ", ".join(dict.fromkeys(report for _, _, report in moved))
+    for number, (bare, decision, report) in enumerate(moved, offset + 1):
         text = f"{bare} (moved here by {report})"
         brought, card = board_origin(beside, bare)
         target = MOVED_TO.match(decision)
@@ -1226,34 +1237,68 @@ def start(args):
         if card:
             write(args.ledger, {"type": "board", "marker": brought["marker"], **card, "item": f"D{number}"})
     if len(moved) > len(passed):
-        print(f"carried {len(moved) - len(passed)} items moved to a later delivery from {report}: each needs a decision "
+        print(f"carried {len(moved) - len(passed)} items moved to a later delivery from {reports}: each needs a decision "
               "before the gate (resolve --id)")
     if passed:
         print(f"passed on {len(passed)} item{'' if len(passed) == 1 else 's'} moved to another delivery, resolved as "
               "moved:\n" + "\n".join(passed))
+    plans = published_plans(args.ledger, args.slug, read(args.ledger)[0].get("plan"))
+    if plans:
+        print("plans of published deliveries, to remove in this branch's first commit (each stays in the commit of its "
+              "version): git rm " + " ".join(shlex.quote(path) for path, _ in plans))
+        for path, citing in plans:
+            if citing:
+                print(f"- {path} is cited by {', '.join(citing)}: take what still holds to the document that cites it")
 
 
 def carried(ledger):
-    """The items the latest quality report moved to a later delivery: (report path, [(text, decision)]). The latest is
-    the one git added last (two reports of one day sort by slug, and a clone keeps no file times), else the last by
-    name; the decision starts at the first arrow followed by "moved to", in any case."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(ledger)))
+    """The items the quality reports moved to a later delivery, [(text, decision, report path)], and the reports read
+    or already read by the latest one's delivery, the only ones the gate may remove. The items come from the
+    latest report, the one git added last (two reports of one day sort by slug, and a clone keeps no file times), else
+    the last by name, then from each report the base in the latest one's header did not have: a delivery that ran in
+    parallel, whose items no start read. A decision starts at the first arrow followed by "moved to", in any case."""
+    root = project_root(ledger)
     folder = os.path.join(root, *QUALITY_REPORTS.split("/"))
     names = sorted(name for name in os.listdir(folder) if name.endswith(".md")) if os.path.isdir(folder) else []
     if not names:
-        return None, []
-    result = subprocess.run(["git", "log", "-1", "--diff-filter=A", "--format=", "--name-only", "-z", "--",
-                             QUALITY_REPORTS], capture_output=True, text=True, encoding="utf-8", cwd=root)
-    added = [os.path.basename(path) for path in result.stdout.split("\0")] if result.returncode == 0 else []
+        return [], []
+    listed = git_ok(root, "log", "-1", "--diff-filter=A", "--format=", "--name-only", "-z", "--", QUALITY_REPORTS) or ""
+    added = [os.path.basename(path) for path in listed.split("\0")]
     latest = max((name for name in added if name in names), default=names[-1])
-    section, moved = False, []
     with open(os.path.join(folder, latest), encoding="utf-8") as handle:
-        for line in handle:
-            if line.startswith("## "):
-                section = line.strip() == "## Deferred"
-            elif section and (match := MOVED.fullmatch(line.strip())):
-                moved.append(match.groups())
-    return f"{QUALITY_REPORTS}/{latest}", moved
+        header = REPORT_RANGE.search(handle.read(500))
+    seen = git_ok(root, "ls-tree", "--name-only", "-z", header.group(1), QUALITY_REPORTS + "/") if header else None
+    seen = None if seen is None else [os.path.basename(path) for path in seen.split("\0")]
+    others = [] if seen is None else [name for name in names if name != latest and name not in seen]
+    moved = []
+    for name in [latest] + others:
+        section = False
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("## "):
+                    section = line.strip() == "## Deferred"
+                elif section and (match := MOVED.fullmatch(line.strip())):
+                    moved.append((*match.groups(), f"{QUALITY_REPORTS}/{name}"))
+    return moved, [f"{QUALITY_REPORTS}/{name}" for name in ([latest] if seen is None else names)]
+
+
+def published_plans(ledger, slug, plan):
+    """[(plan, files that cite it)] of the deliveries whose quality report is already there: the report and the plan
+    share the slug, so a plan written for a later delivery is not one. The plan of this delivery and those of the
+    deliveries in preparation stay."""
+    root = project_root(ledger)
+    folder = os.path.join(root, *QUALITY_REPORTS.split("/"))
+    used = [plan, f"docs/plans/{slug}.md"] + [entry.get("plan") for _, entries in queued(ledger) for entry in entries]
+    used = {os.path.normcase(os.path.abspath(os.path.join(root, path))) for path in used if path}
+    slugs = {match.group(1) for match in map(REPORT_NAME.fullmatch, os.listdir(folder) if os.path.isdir(folder) else [])
+             if match}
+    found = []
+    for path in sorted(f"docs/plans/{slug}.md" for slug in slugs):
+        full = os.path.join(root, path)
+        if os.path.isfile(full) and os.path.normcase(os.path.abspath(full)) not in used:
+            citing = git_ok(root, "-c", "core.quotePath=false", "grep", "-lF", path[len("docs/"):], "--", ".", ":!docs/plans", ":!" + QUALITY_REPORTS)
+            found.append((path, (citing or "").splitlines()))
+    return found
 
 
 def seconds(text):
@@ -1410,7 +1455,7 @@ def diff_size(old, new, cwd):
 
 
 def git_ok(cwd, *args):
-    result = subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd)
+    result = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -3220,7 +3265,8 @@ def status(args):
                     default=None)
     full = [done[last_full]] if last_full is not None else []
     rerun = [entry for entry in done[(last_full or 0) + 1:] if entry.get("after_full")] if full else []
-    report = {"slug": entries[0].get("slug"), "base": entries[0].get("base"), "ledger": os.path.abspath(args.ledger),
+    report = {"slug": entries[0].get("slug"), "base": entries[0].get("base"),
+              "reports": entries[0].get("reports") or [], "ledger": os.path.abspath(args.ledger),
               "plan": plans[-1] if plans else entries[0].get("plan"),
               "cycle": len(groups), "from": cycle_from(entries, groups), "in_flight": list(held), "dispatched": held,
               "claims": [{"task": task, "at": claim["at"], "worktree": claim.get("worktree"),
