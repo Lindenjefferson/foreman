@@ -151,7 +151,7 @@ for word in ("nenhum", "Nenhum"):
     check(f"a tool with no epic ({word})", [item["item"] for item in got] == ["T1", "T2", "T3"], got)
 got = board.wanted(view(deferred=[late("moved to proxima: segredo")], sensitive=True), TYPES)[1]
 check("sensitive: only the id and where to read it", got["title"] == "Item adiado D1"
-      and got["text"] == "D1: ver o relatório da entrega login em docs/quality-reports/", got)
+      and got["text"] == "D1: ver o relatório da entrega login, no commit da versão dela", got)
 
 # due and closed
 ITEMS = board.wanted(view(cycles={"c1": ["T1"]}, started=["T1"]), {**TYPES, "epic": "nenhum"})

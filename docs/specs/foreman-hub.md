@@ -1,6 +1,6 @@
 # Foreman Hub — spec
 
-Uma sessão que não é projeto de ninguém, de onde o dono lista os projetos com o Foreman, delega um pedido a cada um e vê num lugar só o que espera por ele. Cada projeto segue com o Foreman inteiro, como hoje; o hub só delega e repassa. Origem: decisão do dono (design aprovado, abordagem B: relay com painel de status). Plano: [`docs/plans/foreman-hub.md`](../plans/foreman-hub.md).
+Uma sessão que não é projeto de ninguém, de onde o dono lista os projetos com o Foreman, delega um pedido a cada um e vê num lugar só o que espera por ele. Cada projeto segue com o Foreman inteiro, como hoje; o hub só delega e repassa. Origem: decisão do dono (design aprovado, abordagem B: relay com painel de status).
 
 ## Meta de sucesso
 

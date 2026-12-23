@@ -32,7 +32,7 @@ ignores, since no clone would have it (the globs on the
 "Arquivos de teste" line of the CLAUDE.md "Comandos" section, space-separated globs where * and ? stay within one
 folder, **/ matches zero or more folders and {a,b} is either; an invalid glob, or one that matches no tracked file,
 prints a warning; without that line, every tracked file that is not Markdown); no commit after the head of the
-ledger's latest reviewer run changes anything but the plan, docs/lessons.md, docs/quality-reports/ or the user's
+ledger's latest reviewer run changes anything but the plan, docs/lessons.md, docs/quality-reports/, a removed plan or the user's
 .foreman-secrets-allow (first-parent commits only, so a merged front is not counted, and tasks are integrated by
 fast-forward or cherry-pick); when "Comandos" has a "Verificação de interface" line and no command the gate runs
 is that line's command, a qa run added with --full whose head differs from HEAD in no file but those
@@ -80,7 +80,11 @@ origin, fix rounds, time per cycle, task and agent, tokens per agent and task, l
 and automated, the delivery's clock and the gate's warnings) before running the commands, so the project's own tests check it too (the metrics also give each spec
 or plan review loop its rounds and findings); READY rewrites
 its check lines, NOT READY removes it, and a draft of the same report left staged by a run that was killed is removed
-first."""
+first. Only the last report stays: the same staging removes those the ledger's start read, whose moved items
+it carried, and an earlier one of this slug (NOT READY puts them back, a report a parallel delivery brought in
+later stays for the next start, and a link to one that leaves is already a dead link). A warning names the plan of a
+published delivery still in docs/plans/ and each line the delivery added to a document (*.md outside docs/plans/,
+docs/quality-reports/ and docs/novidades.md) that marks what left ("removido em <date>", "está no histórico do git")."""
 import argparse
 import datetime
 import difflib
@@ -114,6 +118,11 @@ DEFINED = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?[*_`]*(
 MINUTES = 15
 DAY = 24 * 60 * 60
 REPORTS = "docs/quality-reports"
+REPORT_NAME = re.compile(re.escape(REPORTS) + r"/\d{4}-\d{2}-\d{2}-(.+)\.md")
+DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})"
+LEFT_MARK = re.compile(rf"\b(?:removid|apagad|exclu[ií]d|retirad|deletad)[oa]s? em {DATE}|\b(?:removed|deleted) (?:on|in) {DATE}"
+                       r"|\b(?:est[áa]|est[ãa]o|fic(?:a|am|ou|aram)|ve[jr]a?|is|are|see|stays?) (?:s[óo] |only )?(?:n?o|in (?:the )?)"
+                       r" ?(?:hist[óo]rico do git|git history)", re.IGNORECASE)
 PATTERNS = "docs/arquitetura.md"
 MODULE_NAME = re.compile(r"\d{1,3}-[^/]+\.md")
 MODULE_DOC = re.compile(r"docs/modulos/" + MODULE_NAME.pattern)
@@ -466,10 +475,11 @@ def standalone():
                           + ", ".join(blocking)) if blocking else ""
 
 
-def docs(old=None):
+def docs(old=None, leaving=()):
     """The documentation the kickoff prepared stays whole: the patterns file, every module doc in the index, no dead
     relative link in the root README, the index or the patterns, the root README in the template's pattern, module
-    Status lines with no history and no line copied between the README, CLAUDE.md and the operation docs."""
+    Status lines with no history and no line copied between the README, CLAUDE.md and the operation docs. A link to one
+    of the reports leaving is dead already."""
     if not os.path.isfile("docs/README.md"):
         return True, "no docs/README.md: the kickoff prepares it"
     problems = []
@@ -498,8 +508,11 @@ def docs(old=None):
             continue
         for target in LINK.findall(open(page, encoding="utf-8").read()):
             path = target.split("#")[0]
-            if path and ":" not in path and not os.path.exists(os.path.join(os.path.dirname(page), path)):
-                problems.append(f"dead link: {page} -> {path}")
+            full = os.path.join(os.path.dirname(page), path)
+            leaves_now = os.path.normpath(full).replace("\\", "/") in leaving
+            if path and ":" not in path and (leaves_now or not os.path.exists(full)):
+                problems.append(f"dead link: {page} -> {path}"
+                                + (" (only the last delivery's report stays)" if leaves_now else ""))
     problems += readme_problems(old) + status_problems(modules) + copied_lines()
     return not problems, "\n".join(problems)
 
@@ -734,6 +747,7 @@ def reviewed(ledger):
     found, changed = changed_after(ledger, head)
     if not found:
         return False, f"the reviewed head {head[:7]} is not in this history: run the reviewer on the current head"
+    changed = [name for name in changed if os.path.exists(name) or not name.startswith("docs/plans/")]
     return not changed, (f"changed after the reviewed head {head[:7]} with no review: " + ", ".join(changed)
                          if changed else "")
 
@@ -941,7 +955,53 @@ def write_report(slug, base, head, checks, ledger, changed, unrun, number=None):
     return path
 
 
+def tracked_reports():
+    out = git("-c", "core.quotePath=false", "ls-files", "-z", REPORTS)[1]
+    return [path for path in out.split("\0") if REPORT_NAME.fullmatch(path)]
+
+
+def reports_leaving(ledger, slug):
+    """The reports the one of this delivery replaces: those the ledger's start read, whose moved items it carried, and
+    an earlier one of this same slug. With no ledger, or one an earlier version started, only the second kind leaves."""
+    known = set((ledger or {}).get("reports") or [])
+    return [path for path in tracked_reports() if path != report_path(slug)
+            and (path in known or REPORT_NAME.fullmatch(path).group(1) == slug)]
+
+
+def stale_plans(ledger):
+    """The plans of published deliveries still in docs/plans/, found by the slug of their reports."""
+    own = repo_path(ledger["plan"]) if ledger and ledger.get("plan") else None
+    plans = {f"docs/plans/{REPORT_NAME.fullmatch(path).group(1)}.md" for path in tracked_reports()}
+    current = f"docs/plans/{ledger.get('slug')}.md" if ledger else None
+    return sorted(path for path in plans if path not in (own, current) and os.path.isfile(path))
+
+
+def left_marks(base):
+    """Each line the delivery added to a document that marks what left, as file:line."""
+    found, where, number = [], "", 0
+    out = git("-c", "core.quotePath=false", "diff", "--relative", "-U0", "--no-prefix", "--no-color", "--no-ext-diff",
+              f"{base}..HEAD", "--", "*.md", ":!docs/plans", ":!" + REPORTS, ":!" + NOVIDADES)[1]
+    header = False
+    for line in out.replace("\r", "").split("\n"):
+        if line.startswith("diff --git "):
+            header = True
+        elif header and line.startswith("+++ "):
+            where = line[len("+++ "):].strip()
+        elif line.startswith("@@ "):
+            header, number = False, int(re.search(r"\+(\d+)", line).group(1))
+        elif not header and line.startswith("+"):
+            if LEFT_MARK.search(line):
+                found.append(f"{where}:{number}")
+            number += 1
+    return found
+
+
 def drop_report(path, existed):
+    """Undo what --report staged: the draft goes and the reports it replaced come back."""
+    gone = [name for name in git("-c", "core.quotePath=false", "diff", "--cached", "--relative", "--name-only", "-z",
+                                 "--diff-filter=D", "--", REPORTS)[1].split("\0") if name]
+    if gone:
+        git("checkout", "-q", "HEAD", "--", *gone)
     if existed:
         git("checkout", "-q", "HEAD", "--", path)
         return
@@ -998,7 +1058,15 @@ def main():
     dirty = git("status", "--porcelain")[1].strip()
     checks.append(("Clean tree", not dirty, dirty))
     ok, detail, number, old = version(base)
-    checks.append(("Docs", *docs(old)))
+    slug = args.report or (ledger or {}).get("slug")
+    leaving = reports_leaving(ledger, slug) if slug else []
+    checks.append(("Docs", *docs(old, leaving)))
+    plans, marks = stale_plans(ledger), left_marks(base)
+    if plans:
+        warn("the plan of a published delivery is still there (git keeps it in the commit of its version); remove it "
+             "now, since no start names it once its report leaves: " + ", ".join(plans))
+    if marks:
+        warn("a document says what exists today, with no mark of what left (git keeps the history): " + ", ".join(marks))
     checks.append(("Version", ok, detail))
     checks.append(("Standalone", *standalone()))
     depends_change(base)
@@ -1025,7 +1093,8 @@ def main():
     if draft:
         existed = git("cat-file", "-e", f"HEAD:{draft}")[0] == 0
         write_report(args.report, base, head, checks, ledger, changed, unrun, number)
-        git("add", draft)
+        if leaving:
+            git("rm", "-q", "--", *leaving)
 
     ready = False
     failed = [name for name, ok, _ in checks if not ok]

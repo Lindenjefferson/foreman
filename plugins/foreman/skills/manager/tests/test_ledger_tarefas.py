@@ -590,6 +590,58 @@ r = run("start", "--slug", "d", "--archive", ledger=CARRY)
 check("with no quality report, start carries nothing", r.returncode == 0 and "carried" not in r.stdout
       and status(CARRY)["deferred"] == [], (r.stdout, status(CARRY)["deferred"]))
 
+# reports of deliveries that ran in parallel, and the plan of a published delivery
+def git_in(*args):
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def quality_report(name, base, *deferred):
+    os.makedirs(QUALITY, exist_ok=True)
+    with open(os.path.join(QUALITY, name), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"# x\n\n2026-11-01 · {base[:7]}..{base[:7]} · v1.0.0\n\n## Deferred\n\n" + "\n".join(deferred) + "\n")
+    git_in("add", "-f", "docs/quality-reports/" + name)
+    git_in("commit", "-q", "-m", "docs: " + name)
+
+
+quality_report("2026-11-01-antiga.md", git_in("rev-parse", "HEAD").strip(), "- D1 long decided -> moved to x: later")
+FORK = git_in("rev-parse", "HEAD").strip()
+quality_report("2026-11-02-irma.md", FORK, "- D1 from the sister -> moved to g: later", "- D2 both -> moved to g: later")
+quality_report("2026-11-03-ultima.md", FORK, "- D1 from the last -> moved to g: later", "- D2 both -> moved to g: later")
+os.makedirs(os.path.join(repo, "docs", "plans"), exist_ok=True)
+for name, text in (("docs/plans/ultima.md", "# p\n"), ("docs/plans/futura.md", "# p\n"), ("docs/plans/g.md", "# p\n"),
+                   ("docs/plans/irma.md", "# p\n"), ("docs/leitor.md", "[p](plans/ultima.md)\n")):
+    with open(os.path.join(repo, name), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    git_in("add", "-f", name)
+git_in("commit", "-q", "-m", "docs: plans")
+run("start", "--slug", "h", "--next", "--plan", "docs/plans/irma.md", ledger=CARRY)
+r = run("start", "--slug", "g", "--archive", ledger=CARRY)
+check("start also carries what a report the latest one never saw (a parallel delivery) moved on, each item once and "
+      "naming its report, and nothing from a report the latest one's base already had",
+      r.returncode == 0 and [item["text"] for item in status(CARRY)["deferred"]] == [
+          "from the last (moved here by docs/quality-reports/2026-11-03-ultima.md)",
+          "both (moved here by docs/quality-reports/2026-11-03-ultima.md)",
+          "from the sister (moved here by docs/quality-reports/2026-11-02-irma.md)"], (r.stdout, r.stderr, status(CARRY)["deferred"]))
+check("start records the reports read, the ones the gate may remove", status(CARRY)["reports"] == [
+    "docs/quality-reports/2026-11-01-antiga.md", "docs/quality-reports/2026-11-02-irma.md",
+    "docs/quality-reports/2026-11-03-ultima.md"], status(CARRY)["reports"])
+published = [line for line in r.stdout.splitlines() if "git rm" in line]
+check("start names the plan of a published delivery, to remove, with the file that cites it, and neither a future plan "
+      "nor one a delivery in preparation uses",
+      len(published) == 1 and "docs/plans/ultima.md" in published[0] and "futura.md" not in r.stdout
+      and "plans/irma.md" not in r.stdout and "docs/leitor.md" in r.stdout, r.stdout)
+r = run("start", "--slug", "ultima", "--archive", ledger=CARRY)
+check("a delivery restarted under the slug of its own report keeps its plan", r.returncode == 0
+      and "docs/plans/ultima.md" not in r.stdout, r.stdout)
+quality_report("2026-11-04-solta.md", "0" * 40, "- D1 from the loose one -> moved to g: later")
+run("start", "--slug", "j", "--archive", ledger=CARRY)
+check("when the latest report's base is not in this clone, only that report counts as read",
+      status(CARRY)["reports"] == ["docs/quality-reports/2026-11-04-solta.md"], status(CARRY)["reports"])
+git_in("rm", "-q", "-r", "docs/quality-reports", "docs/plans", "docs/leitor.md")
+git_in("commit", "-q", "-m", "docs: drop the parallel reports")
+r = run("start", "--slug", "i", "--archive", ledger=CARRY)
+check("with no published plan left, start names none", r.returncode == 0 and "git rm" not in r.stdout, r.stdout)
+
 # runs with no seconds, listed for measure --at
 UNM = ".superpowers/unmeasured-list.jsonl"
 run("start", "--slug", "unmeasured", ledger=UNM)
