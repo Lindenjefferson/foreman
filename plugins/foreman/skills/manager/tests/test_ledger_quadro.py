@@ -207,6 +207,34 @@ for version in ("1.2.0", None):
     run("start", "--slug", "depois", "--archive")
     check("a closed archived one is not listed", names(board()) == [], board())
 
+# a published plan that left the repository
+for version, later in (("2.0.0", None), (None, None), ("2.1.0", "# Outra\n\n### T9\n\nGoal: outra coisa\n")):
+    fresh()
+    git(repo, "checkout", "-q", "-B", "feat/saiu", "main")
+    put("docs/plans/saiu.md", PLAN)
+    git(repo, "add", "docs/plans/saiu.md")
+    git(repo, "commit", "-q", "-m", "plano")
+    run("start", "--slug", "saiu", "--base", "main", "--plan", os.path.join(repo, "docs", "plans", "saiu.md"))
+    run("scope", "--cycle", "1", "--tasks", "T1")
+    run("claim", "--task", "T1")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "T1")
+    add("dev", "DONE", "T1")
+    run("gate", "--verdict", "READY", *(["--version", version] if version else []))
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--ff-only", "feat/saiu")
+    if version:
+        git(repo, "tag", f"v{version}")
+    git(repo, "rm", "-q", "docs/plans/saiu.md")
+    git(repo, "commit", "-q", "-m", "sai o plano publicado")
+    if later:
+        put("docs/plans/saiu.md", later)
+    got = board()
+    check(f"the cards keep the published plan's titles (version {version}, path reused: {bool(later)})",
+          [(i["item"], i["stage"], i["title"]) for i in got.get("items", [])]
+          == [("epic", "done", "Login novo"), ("T1", "done", "entrar")]
+          and "AC-T1-1 entra" in got["items"][1]["text"], got)
+    shutil.rmtree(os.path.join(repo, "docs", "plans"), ignore_errors=True)
+
 # a sync in flight while the delivery is archived
 fresh()
 for slug in ("a", "b"):

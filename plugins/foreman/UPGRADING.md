@@ -4,6 +4,12 @@ O que cada versão entregou e o que muda para quem atualiza. O arquivo vai junto
 
 O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `orch-*`, o `code-reviewer` e o `verification-loop`), em versão enxuta.
 
+## 1.29.1 — os cards mantêm o título do plano publicado
+
+- **O quadro perdia os títulos de uma entrega já publicada** (defeito, achado num app do autor, foreman 1.29.0): o plano publicado sai do repositório, e o `ledger.py board` só o lia do disco; numa sincronização atrasada, os cards iam com o título "T1" e o épico com o slug, sem critérios. Agora o plano de uma entrega que passou pelo gate vem da tag da versão, depois do disco e, sem os dois, do commit da última execução. A tag vem primeiro porque uma entrega posterior pode escrever outro plano no mesmo caminho. Número: cards com só o id da tarefa ou o slug no título quando o plano tem título (meta 0).
+
+**Ao atualizar:** nada muda. Um projeto que parou de sincronizar o quadro por causa desses títulos pode voltar.
+
 ## 1.29.0 — a documentação diz o que existe hoje
 
 - **Planos e relatórios não se acumulam mais** (melhoria, decisão do dono): cada entrega deixava um plano e um relatório a mais (um projeto do autor chegou a 60 e 71), e nada os tirava. Agora fica só o relatório da última entrega: o `gate.py --report` tira, no mesmo commit, os que o `start` da entrega já tinha lido (ele os registra no ledger). O `ledger.py start` lista os planos das entregas publicadas (os que têm relatório com o mesmo slug) e quem os cita, e o `manager` os apaga no primeiro commit da branch; um plano de entrega futura fica. O que saiu continua no commit de cada versão. Número: relatórios e planos publicados por projeto depois do merge (meta 1 de cada).

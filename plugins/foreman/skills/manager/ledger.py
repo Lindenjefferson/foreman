@@ -97,7 +97,8 @@ board.py says what the board should show; board lists what it is behind on (item
 preparation and the archived ones that still owe a card, each with its ledger. The first start or board that sees the
 "Quadro de tarefas" section filled gives the ledger an id (a board entry), which its markers carry; a delivery archived
 before it has none and is never listed. An archived one leaves once nothing is owed even after publishing, or with
---drop. Published is landed and, when the gate recorded a version, tagged v<version>. --card records a card,
+--drop. Published is landed and, when the gate recorded a version, tagged v<version>; its titles come from the plan in
+that tag, since a published plan leaves the repository. --card records a card,
 named by the marker board listed, which finds its delivery even when it was archived or promoted meanwhile, or by the
 item's id in one ledger; it is refused for an item no ledger has, for a --ref already tied to another marker, and, with
 no --ledger, for an id two deliveries have. A deferred item moved to the delivery start opens brings, from the ledgers
@@ -2683,6 +2684,8 @@ def view_of(entries, ledger, published=False):
     if path and os.path.isabs(path) and memoria.key(path).startswith(memoria.key(root) + os.sep):
         path = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
     versions = [entry.get("version") for entry in entries if entry["type"] == "gate" and entry["verdict"] == "READY"]
+    if path and versions:
+        text = published_text(entries, root, path, versions[-1], text)
     return {"slug": entries[0].get("slug"), "project": os.path.basename(root),
             "board_id": board_id(entries), "branch": entries[0].get("branch"),
             "plan": path, "plan_text": text,
@@ -2692,6 +2695,15 @@ def view_of(entries, ledger, published=False):
             "deferred": [{"bug": False, "marker": None, **late} for late in deferred(entries)],
             "sensitive": any(entry["type"] == "sensitive" for entry in entries), "published": published,
             "version": versions[-1] if versions else None}
+
+
+def published_text(entries, root, path, version, text):
+    """The plan as the delivery shipped it: a published plan leaves the repository, and a later delivery may write
+    another at its path. From the version's tag, else the file on disk (text), else the latest run's commit."""
+    def at(ref):
+        return git_ok(root, "show", f"{ref}:./{path}") if ref and not os.path.isabs(path) else None
+    heads = [entry["head"] for entry in entries if entry["type"] == "run" and entry.get("head")]
+    return (at(f"refs/tags/v{version}") if version else None) or text or at(heads[-1] if heads else None) or ""
 
 
 def board_published(entries, ledger):
