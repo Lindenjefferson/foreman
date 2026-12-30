@@ -208,7 +208,8 @@ for version in ("1.2.0", None):
     check("a closed archived one is not listed", names(board()) == [], board())
 
 # a published plan that left the repository
-for version, later in (("2.0.0", None), (None, None), ("2.1.0", "# Outra\n\n### T9\n\nGoal: outra coisa\n")):
+OTHER = "# Outra\n\n### T1\n\nGoal: outra coisa\n"
+for version, later in (("2.0.0", None), (None, None), ("2.1.0", OTHER), (None, OTHER)):
     fresh()
     git(repo, "checkout", "-q", "-B", "feat/saiu", "main")
     put("docs/plans/saiu.md", PLAN)
@@ -220,6 +221,13 @@ for version, later in (("2.0.0", None), (None, None), ("2.1.0", "# Outra\n\n### 
     git(repo, "commit", "-q", "--allow-empty", "-m", "T1")
     add("dev", "DONE", "T1")
     run("gate", "--verdict", "READY", *(["--version", version] if version else []))
+    if version:
+        git(repo, "tag", f"v{version}", "main~1" if later else "main")
+        put("docs/plans/saiu.md", PLAN.replace("entrar", "entrar já"))
+        check(f"before it is published the file on disk counts, whatever the tag holds ({version})",
+              [i["title"] for i in board()["items"]] == ["Login novo", "entrar já"], board())
+        git(repo, "checkout", "-q", "--", "docs/plans/saiu.md")
+        git(repo, "tag", "-d", f"v{version}")
     git(repo, "checkout", "-q", "main")
     git(repo, "merge", "-q", "--ff-only", "feat/saiu")
     if version:

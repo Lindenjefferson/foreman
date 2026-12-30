@@ -6,7 +6,7 @@ O fluxo nasceu inspirado no [ECC](https://github.com/affaan-m/ecc) (o pipeline `
 
 ## 1.29.1 — os cards mantêm o título do plano publicado
 
-- **O quadro perdia os títulos de uma entrega já publicada** (defeito, achado num app do autor, foreman 1.29.0): o plano publicado sai do repositório, e o `ledger.py board` só o lia do disco; numa sincronização atrasada, os cards iam com o título "T1" e o épico com o slug, sem critérios. Agora o plano de uma entrega que passou pelo gate vem da tag da versão, depois do disco e, sem os dois, do commit da última execução. A tag vem primeiro porque uma entrega posterior pode escrever outro plano no mesmo caminho. Número: cards com só o id da tarefa ou o slug no título quando o plano tem título (meta 0).
+- **O quadro perdia os títulos de uma entrega já publicada** (defeito, achado num app do autor, foreman 1.29.0): o plano publicado sai do repositório, e o `ledger.py board` só o lia do disco; numa sincronização atrasada, os cards iam com o título "T1" e o épico com o slug, sem critérios. Agora o plano de uma entrega publicada vem da tag da versão, senão do commit da última execução, e só então do disco, porque uma entrega posterior pode escrever outro plano no mesmo caminho. Número: cards com só o id da tarefa ou o slug no título quando o plano tem título (meta 0).
 
 **Ao atualizar:** nada muda. Um projeto que parou de sincronizar o quadro por causa desses títulos pode voltar.
 
