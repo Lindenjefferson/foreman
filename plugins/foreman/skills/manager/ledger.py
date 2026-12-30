@@ -97,7 +97,8 @@ board.py says what the board should show; board lists what it is behind on (item
 preparation and the archived ones that still owe a card, each with its ledger. The first start or board that sees the
 "Quadro de tarefas" section filled gives the ledger an id (a board entry), which its markers carry; a delivery archived
 before it has none and is never listed. An archived one leaves once nothing is owed even after publishing, or with
---drop. Published is landed and, when the gate recorded a version, tagged v<version>. --card records a card,
+--drop. Published is landed and, when the gate recorded a version, tagged v<version>; its titles then come from the
+plan it shipped (published_plan), which leaves the repository. --card records a card,
 named by the marker board listed, which finds its delivery even when it was archived or promoted meanwhile, or by the
 item's id in one ledger; it is refused for an item no ledger has, for a --ref already tied to another marker, and, with
 no --ledger, for an id two deliveries have. A deferred item moved to the delivery start opens brings, from the ledgers
@@ -2694,6 +2695,18 @@ def view_of(entries, ledger, published=False):
             "version": versions[-1] if versions else None}
 
 
+def published_plan(view, entries, ledger):
+    """The view of a published delivery with the plan it shipped: that plan leaves the repository, and a later delivery
+    may write another at its path. From the version's tag, else the latest run's commit, else the file on disk."""
+    path, heads = view["plan"], [entry["head"] for entry in entries if entry["type"] == "run" and entry.get("head")]
+    refs = ([f"refs/tags/v{view['version']}"] if view["version"] else []) + heads[-1:]
+    for ref in refs if path and not os.path.isabs(path) else []:
+        text = git_ok(project_root(ledger), "show", f"{ref}:./{path}")
+        if text:
+            return {**view, "plan_text": text, "goals": {task: plan_field(text, task, "Goal") for task in view["goals"]}}
+    return view
+
+
 def board_published(entries, ledger):
     """In the base branch and, when the gate recorded a version, tagged with it."""
     version = view_of(entries, ledger)["version"]
@@ -2747,6 +2760,7 @@ def board_owed(ledgers, types):
     """What each ledger the board follows owes it now: [(path, slug, due items, orphans)]."""
     for path, entries, view, records, orphans in board_open(ledgers, types):
         view["published"] = board_published(entries, path)
+        view = published_plan(view, entries, path) if view["published"] else view
         yield path, view["slug"], board.due(board.wanted(view, types), records), orphans
 
 
